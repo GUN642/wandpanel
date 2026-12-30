@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.4
+ * Wandpanel für Home Assistant. Version 1.5
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.4';
+const VERSION = '1.5';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -508,6 +508,7 @@ class WandpanelCard extends HTMLElement {
     this._put('alarm', html);
   }
 
+  /* Zeile lock_view: true zeigt das Schloss nur an, ohne Knopf. */
   _renderLock(S) {
     const id = this._pick('lock', 'lock');
     const st = S[id];
@@ -518,7 +519,8 @@ class WandpanelCard extends HTMLElement {
     else {
       const cls = st.state === 'locked' ? 'ok' : st.state === 'jammed' ? 'bad' : 'warn';
       const busy = ['locking', 'unlocking', 'opening'].includes(st.state);
-      html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
+      if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="sec mut">Nur Anzeige</div>`;
+      else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
     }
     const cam = this._link('camera', 'Kameras öffnen');
     if (cam) html += `<div class="sec" style="margin-top:auto"><h2>Kameras</h2>${cam}</div>`;
@@ -685,9 +687,9 @@ class WandpanelCard extends HTMLElement {
         break;
       }
       case 'arm': this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
-      case 'lock': this._call('lock', 'lock', { entity_id: this._lockId }); break;
+      case 'lock': if (!this._config.lock_view) this._call('lock', 'lock', { entity_id: this._lockId }); break;
       case 'disarm': this._ask('Alarm unscharf schalten', this._alarmId, 'alarm_control_panel', 'alarm_disarm'); break;
-      case 'unlock': this._ask('Haustür aufschließen', this._lockId, 'lock', 'unlock'); break;
+      case 'unlock': if (!this._config.lock_view) this._ask('Haustür aufschließen', this._lockId, 'lock', 'unlock'); break;
       case 'key': this._key(v); break;
       default:
     }
