@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.6
+ * Wandpanel für Home Assistant. Version 1.7
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.6';
+const VERSION = '1.7';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -109,6 +109,31 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .keys .w{font-size:16px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;background:var(--tx);color:#0b1217;padding:12px 20px;font-weight:600;display:none;max-width:90vw}
 .toast.show{display:block}
+.month{background:var(--bg);color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:8px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
+.mhead{display:flex;align-items:center;gap:8px}
+.mhead h2{font-size:26px;flex:1;min-width:0}
+.mhead button{padding:0 16px;font-weight:600;min-width:48px}
+.mlegend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mut)}
+.mlegend i{display:inline-block;width:10px;height:10px;margin-right:6px}
+.mdow,.mweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.mdow{text-align:center;font-weight:600;color:var(--mut)}
+.mdow .we,.mcell.we:not(.now) .d{color:#ff8a8a}
+#mgrid{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}
+.mweek{flex:1;min-height:0;position:relative}
+.mcell{background:var(--pan);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:flex-start;justify-content:space-between;padding:3px 6px;min-height:0;min-width:0;overflow:hidden;text-align:left;line-height:22px}
+.mcell .d{font-weight:600;font-variant-numeric:tabular-nums}
+.mcell.out .d{opacity:.55}
+.mcell.now{box-shadow:inset 0 0 0 2px var(--acc)}
+.mcell.now .d{opacity:1;background:var(--acc);color:#0b1217;padding:0 7px}
+.mcell small{font-size:13px;color:var(--mut)}
+.mbar{position:absolute;height:20px;line-height:20px;font-size:14px;font-weight:500;padding:0 6px;white-space:nowrap;overflow:hidden;pointer-events:none;color:#0b1217}
+.mbar.t{background:var(--btn)!important;color:var(--tx);border-left:4px solid}
+.mbar.more{background:none!important;color:var(--acc);font-weight:600}
+.mday{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.75)}
+.mday.show{display:flex}
+.mday .box{width:min(520px,100%);max-height:80vh;display:flex;flex-direction:column;gap:14px;text-align:left}
+.mday .list{overflow-y:auto;min-height:0}
+.mday .ev{grid-template-columns:128px 10px minmax(0,1fr);font-size:17px}
 .alarm .root{background-image:none;background-color:#3a0808}
 .leak{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:#c21f1f;color:#fff;text-align:center;font-family:'Chakra Petch',-apple-system,sans-serif;font-size:clamp(20px,3vw,32px);font-weight:600}
 .leak.show{display:flex}
@@ -132,7 +157,7 @@ nav{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 main,.col{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 @media (max-width:999px){.mid{order:-1}}
-@media (max-width:600px){.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:11px}}
+@media (max-width:600px){.month{padding-left:6px;padding-right:6px}.mhead h2{font-size:20px}.mhead button{padding:0 10px}.mdow,.mweek,#mgrid{gap:2px}.mcell{padding:2px 4px}.mcell small,.mbar span{display:none}.mbar{font-size:11px;padding:0 3px}.mbar.t{border-left-width:3px}.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:11px}}
 `;
 
 const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
@@ -179,7 +204,9 @@ class WandpanelCard extends HTMLElement {
   connectedCallback() {
     if (this._hass && !this._built) this._build();
     this._timer = setInterval(() => this._tick(), 1000);
-    this._calTimer = setInterval(() => this._loadEvents(), 300000);
+    this._calTimer = setInterval(() => { this._loadEvents(); if (this._month) this._loadMonth(); }, 300000);
+    this._resize = () => this._renderMonth();
+    window.addEventListener('resize', this._resize);
     this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
     this._touch = () => { this._last = Date.now(); };
     ['pointerdown', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
@@ -191,6 +218,7 @@ class WandpanelCard extends HTMLElement {
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
+    window.removeEventListener('resize', this._resize);
     ['pointerdown', 'keydown'].forEach((e) => window.removeEventListener(e, this._touch));
     this._dropTodo();
   }
@@ -214,11 +242,12 @@ class WandpanelCard extends HTMLElement {
             <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
           <div class="mid"><section class="p" style="flex:1"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
-            <div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section></div>
+            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section></div>
           <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}</div>
         </main>
         <nav id="nav" aria-label="Szenen"></nav>
       </div>
+      <div class="over month" id="month" role="dialog" aria-modal="true" aria-label="Monatsansicht"><div class="mhead" id="mhead"></div><div class="mlegend" id="mlegend"></div><div class="mdow">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => `<span class="${i > 4 ? 'we' : ''}">${d}</span>`).join('')}</div><div id="mgrid"></div><div class="mday" id="mday"></div></div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="leak" id="leak" role="alert"></div>
@@ -260,6 +289,31 @@ class WandpanelCard extends HTMLElement {
     return e.area_id || ((this._hass.devices || {})[e.device_id] || {}).area_id || null;
   }
 
+  _platform(id) { return ((this._hass.entities || {})[id] || {}).platform; }
+
+  /* Heizung und Lüftung Proxon FWT: wird nur angezeigt, nie geschaltet. */
+  _heat() {
+    if (this._config.heating === false) return null;
+    const S = this._hass.states, short = (id) => String(S[id].attributes.friendly_name || id).replace(/^Proxon\s+/i, '');
+    const all = Object.keys(S).filter((id) => this._platform(id) === 'proxon_fwt');
+    const get = (re) => { const id = all.find((x) => re.test(x)); return id && !dead(S[id]) ? S[id].state : null; };
+    const rooms = all.filter((id) => id.startsWith('climate.')).map((id) => ({ id, name: short(id), area: this._area(id), dead: dead(S[id]), now: S[id].attributes.current_temperature, goal: S[id].attributes.temperature }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    if (!rooms.length) return null;
+    return {
+      rooms, water: get(/^sensor\..*warmwasser_mitte$/), waterGoal: get(/^number\..*warmwasser_solltemperatur$/), mode: get(/^select\..*betriebsart$/),
+      fan: get(/^sensor\..*lufterstufe_ist$/), filter: get(/^sensor\..*filter_restlaufzeit$/), fault: get(/^binary_sensor\..*_storung$/) === 'on',
+    };
+  }
+
+  _heatTiles(h) {
+    const deg = (v) => (v === null || v === undefined || isNaN(v) ? 'k. A.' : `${num(v, 1)}°`);
+    const tile = (name, big, small, cls = '') => `<div class="room fixed ${cls}"><span class="n">${esc(name)}</span><span class="row" style="align-items:baseline"><span class="t">${esc(big)}</span><span class="mut">${esc(small)}</span></span></div>`;
+    return h.rooms.map((r) => tile(r.name, r.dead ? 'k. A.' : deg(r.now), r.dead || r.goal === null || r.goal === undefined ? '' : `Soll ${num(r.goal, r.goal % 1 ? 1 : 0)}°`)).join('')
+      + (h.water === null ? '' : tile('Warmwasser', deg(h.water), h.waterGoal === null ? '' : `Soll ${num(h.waterGoal, 0)}°`))
+      + (h.mode === null ? '' : tile('Lüftung', h.mode, h.fan === null ? '' : `Stufe ${h.fan}`));
+  }
+
   _pick(key, domain) {
     const c = this._config[key];
     if (c) return c;
@@ -286,6 +340,16 @@ class WandpanelCard extends HTMLElement {
       } else loose.push(id);
     }
     const rooms = [...map.values()];
+    const reg = this._hass.entities || {};
+    const sirens = new Set(Object.keys(reg).filter((id) => id.startsWith('alarm_control_panel.')).map((id) => reg[id].device_id).filter(Boolean));
+    for (const r of [...rooms]) {
+      if (!r.group) continue;
+      const inside = S[r.group].attributes.lights || [];
+      for (const id of r.lights) {
+        const name = S[id].attributes.friendly_name || id;
+        if (this._platform(id) !== 'hue' && !inside.includes(name) && !sirens.has((reg[id] || {}).device_id)) rooms.push({ id, name, floor: r.floor, lights: [id], group: null });
+      }
+    }
     const groups = loose.filter((id) => S[id].attributes.is_hue_group);
     const covered = new Set(groups.flatMap((id) => S[id].attributes.lights || []));
     for (const id of loose) {
@@ -303,7 +367,13 @@ class WandpanelCard extends HTMLElement {
       r.on = on.length > 0;
       r.level = r.on ? Math.max(1, Math.round(on.reduce((s, id) => s + (S[id].attributes.brightness ?? 255), 0) / on.length / 2.55)) : 0;
     }
+    const heat = this._heat();
+    for (const h of heat ? heat.rooms : []) {
+      const r = rooms.find((x) => !x.zone && x.name === h.name) || rooms.find((x) => h.area && x.id === h.area && !heat.rooms.some((y) => y.name === x.name));
+      if (r && r.temp === undefined && !h.dead && typeof h.now === 'number') r.temp = `${num(h.now, 1)}°`;
+    }
     for (const id of this._ids('sensor')) {
+      if (this._platform(id) === 'proxon_fwt') continue;
       if (S[id].attributes.device_class !== 'temperature' || dead(S[id]) || isNaN(S[id].state)) continue;
       const r = map.get(this._area(id));
       if (r && r.temp === undefined) r.temp = `${num(S[id].state, 1)}°`;
@@ -401,16 +471,21 @@ class WandpanelCard extends HTMLElement {
     this._renderHead(rooms);
     const plugs = this._plugs();
     if (!plugs.length) this._plugView = false;
-    const pv = !!this._plugView;
-    const tabs = (floors.length ? floors : plugs.length ? [{ id: undefined, name: 'Licht' }] : []).map((f) => [`data-a="floor" data-v="${esc(f.id ?? '')}"`, !pv && f.id === this._floor, f.name]);
+    const heat = this._heat();
+    if (!heat) this._heatView = false;
+    const hv = !!this._heatView, pv = !hv && !!this._plugView;
+    const tabs = (floors.length ? floors : plugs.length || heat ? [{ id: undefined, name: 'Licht' }] : []).map((f) => [`data-a="floor" data-v="${esc(f.id ?? '')}"`, !pv && !hv && f.id === this._floor, f.name]);
     if (plugs.length) tabs.push(['data-a="plugs"', pv, 'Steckdosen']);
-    this._put('tabs', `<h2>${pv ? 'Steckdosen' : 'Räume'}</h2>${tabs.length ? `<div class="tabs">${tabs.map((t) => `<button ${t[0]} class="${t[1] ? 'on' : ''}" aria-pressed="${t[1]}">${esc(t[2])}</button>`).join('')}</div>` : ''}`);
-    this._put('rooms', pv ? this._plugTiles(plugs) : shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
+    if (heat) tabs.push(['data-a="heat"', hv, 'Heizung']);
+    this._put('tabs', `<h2>${hv ? 'Heizung' : pv ? 'Steckdosen' : 'Räume'}</h2>${tabs.length ? `<div class="tabs">${tabs.map((t) => `<button ${t[0]} class="${t[1] ? 'on' : ''}" aria-pressed="${t[1]}">${esc(t[2])}</button>`).join('')}</div>` : ''}`);
+    this._put('rooms', hv ? this._heatTiles(heat) : pv ? this._plugTiles(plugs) : shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
       <span class="row" style="align-items:flex-start"><span class="n">${esc(r.name)}</span>${BULB}</span>
       <span class="row" style="align-items:baseline"><span class="t">${r.temp || ''}</span><span>${r.dead ? 'Nicht erreichbar' : r.on ? r.level + ' %' : 'Aus'}</span></span></button>`).join('')
       || '<div class="mut" style="padding:12px;grid-column:1/-1">Noch keine Lichter gefunden.</div>');
-    this.$('rooms').classList.toggle('few', (pv ? plugs : shown).length <= 4);
-    this.$('dim').parentElement.style.display = pv ? 'none' : '';
+    this.$('rooms').classList.toggle('few', !hv && (pv ? plugs : shown).length <= 4);
+    this.$('dim').parentElement.style.display = pv || hv ? 'none' : '';
+    this.$('heat').style.display = hv ? '' : 'none';
+    if (hv) this._put('heat', `<span class="${heat.fault ? 'bad' : 'mut'}">${heat.fault ? 'Störung an der Anlage' : 'Keine Störung'}</span><span class="mut">${heat.filter === null ? '' : `Filter noch ${num(heat.filter, 0)} Tage`}</span>`);
     if (!this._dragging) {
       this._put('dimlabel', sel ? `<b style="font-weight:600">${esc(sel.name)}</b><span class="mut">Licht ${sel.level} %</span>` : '<span></span><span></span>');
       this.$('dimlabel').lastElementChild.textContent = sel ? `Licht ${sel.level} %` : '';
@@ -442,6 +517,7 @@ class WandpanelCard extends HTMLElement {
       facts.push([t === undefined ? '' : `${num(t, 0)} °C`, WEATHER[w.state] || w.state]);
     }
     facts.push([lit, lit === 1 ? 'Raum beleuchtet' : 'Räume beleuchtet']);
+    if ((this._heat() || {}).fault) facts.push(['Störung', 'Heizung']);
     const doors = this._doors();
     if (doors.length) {
       const open = doors.filter((id) => S[id].state === 'on').length;
@@ -453,7 +529,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   _doors() {
-    return this._ids('binary_sensor').filter((id) => ['door', 'window', 'opening', 'garage_door'].includes(this._hass.states[id].attributes.device_class) && !dead(this._hass.states[id]));
+    return this._ids('binary_sensor').filter((id) => ['door', 'window', 'opening', 'garage_door'].includes(this._hass.states[id].attributes.device_class) && this._platform(id) !== 'proxon_fwt' && !dead(this._hass.states[id]));
   }
 
   _renderCal() {
@@ -468,7 +544,7 @@ class WandpanelCard extends HTMLElement {
       const list = this._events.filter((e) => e.start < next && (e.end > k || (+e.start === +e.end && e.start >= k)));
       body = list.map((e) => `<div class="ev"><b>${e.all || e.start < k ? 'Tag' : hhmm(e.start)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`).join('') || '<div class="mut">Keine Termine.</div>';
     }
-    this._put('cal', `<h2>Kalender</h2><div class="days">${days.map((d, i) => `<button data-a="day" data-v="${i}" class="${i === this._day ? 'on' : ''}" aria-pressed="${i === this._day}"><small>${d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b></button>`).join('')}</div><div class="scroll">${body}</div>`);
+    this._put('cal', `<div class="row"><h2>Kalender</h2>${cals.length ? '<button data-a="month" style="padding:0 14px;font-weight:600">Monat</button>' : ''}</div><div class="days">${days.map((d, i) => `<button data-a="day" data-v="${i}" class="${i === this._day ? 'on' : ''}" aria-pressed="${i === this._day}"><small>${d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b></button>`).join('')}</div><div class="scroll">${body}</div>`);
   }
 
   _renderTodo() {
@@ -585,7 +661,7 @@ class WandpanelCard extends HTMLElement {
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._day = 0; this._renderCal(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._day = 0; this._renderCal(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
@@ -605,22 +681,115 @@ class WandpanelCard extends HTMLElement {
 
   /* ---------- Daten laden ---------- */
 
+  async _fetchEvents(cals, from, to) {
+    const q = `?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`;
+    const parse = (v) => (v.dateTime ? new Date(v.dateTime) : new Date(`${v.date}T00:00:00`));
+    const name = (id) => (this._hass.states[id] || { attributes: {} }).attributes.friendly_name || id;
+    const parts = await Promise.allSettled(cals.map(async (id, i) => {
+      const res = await this._hass.callApi('GET', `calendars/${id}${q}`);
+      return res.map((e) => ({ start: parse(e.start), end: parse(e.end), all: !e.start.dateTime, title: e.summary || 'Ohne Titel', cal: name(id), color: COLORS[i % COLORS.length] }));
+    }));
+    return {
+      events: parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value).sort((a, b) => (b.all - a.all) || a.start - b.start),
+      failed: cals.filter((_, i) => parts[i].status !== 'fulfilled').map(name),
+    };
+  }
+
+  /* ---------- Monatsansicht ---------- */
+
+  _openMonth(step) {
+    const now = new Date();
+    this._month = step === undefined || !this._month ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(this._month.getFullYear(), this._month.getMonth() + step, 1);
+    this.$('month').classList.add('show');
+    this.$('mday').classList.remove('show');
+    this._loadMonth();
+  }
+
+  _closeMonth() { this._month = null; this.$('month').classList.remove('show'); this.$('mday').classList.remove('show'); }
+
+  /* Erster Montag bis letzter Sonntag, die der Monat berührt. */
+  _span() {
+    const m = this._month, from = new Date(m), last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
+    from.setDate(1 - ((m.getDay() + 6) % 7));
+    const to = new Date(last); to.setDate(last.getDate() + 7 - ((last.getDay() + 6) % 7));
+    return { from, to, weeks: Math.round((to - from) / 604800000) };
+  }
+
+  async _loadMonth() {
+    const m = this._month, key = dayKey(m), cals = this._config.calendars || this._ids('calendar');
+    this._cache = this._cache || {};
+    this._renderMonth();
+    const { from, to } = this._span();
+    const got = await this._fetchEvents(cals, from, to);
+    const old = this._cache[key];
+    if (got.failed.length < cals.length || !old) this._cache[key] = got; else old.failed = got.failed;
+    if (this._month && dayKey(this._month) === key) this._renderMonth();
+  }
+
+  _covers(e, day) {
+    const next = new Date(day); next.setDate(next.getDate() + 1);
+    return e.start < next && (e.end > day || (+e.start === +e.end && e.start >= day));
+  }
+
+  _renderMonth() {
+    if (!this._month) return;
+    const m = this._month, got = (this._cache || {})[dayKey(m)], { from, weeks } = this._span();
+    const cals = this._config.calendars || this._ids('calendar');
+    this._put('mhead', `<h2>${m.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><button data-a="mstep" data-v="-1" aria-label="Voriger Monat">‹</button><button data-a="mnow">Heute</button><button data-a="mstep" data-v="1" aria-label="Nächster Monat">›</button><button data-a="mclose">Schließen</button>`);
+    this._put('mlegend', cals.map((id, i) => `<span><i style="background:${COLORS[i % COLORS.length]}"></i>${esc((this._hass.states[id] || { attributes: {} }).attributes.friendly_name || id)}</span>`).join('')
+      + (!got ? '<span>Termine werden geladen.</span>' : got.failed.length ? `<span class="bad">Nicht erreichbar: ${esc(got.failed.join(', '))}</span>` : ''));
+    const today = dayKey(new Date()), room = this.$('mgrid').clientHeight / weeks - 4;
+    const lanes = Math.max(1, Math.floor((room - 28) / 22));
+    let html = '';
+    for (let w = 0; w < weeks; w++) {
+      const days = [0, 1, 2, 3, 4, 5, 6].map((i) => { const d = new Date(from); d.setDate(d.getDate() + w * 7 + i); return d; });
+      const items = (got ? got.events : []).map((e) => {
+        const hit = days.map((d) => this._covers(e, d));
+        return { e, a: hit.indexOf(true), b: hit.lastIndexOf(true) };
+      }).filter((x) => x.a >= 0);
+      const wide = (x) => x.e.all || x.b > x.a || x.e.start < days[0];
+      items.sort((x, y) => (y.b - y.a) - (x.b - x.a) || wide(y) - wide(x) || x.e.start - y.e.start);
+      const used = [];
+      for (const x of items) {
+        let l = 0;
+        while ((used[l] || []).some((u) => u.a <= x.b && u.b >= x.a)) l++;
+        (used[l] = used[l] || []).push(x); x.l = l;
+      }
+      /* Passt an einem Tag nicht alles, macht die letzte Zeile Platz für "+3". */
+      const full = days.map((_, i) => items.some((x) => x.l >= lanes && x.a <= i && x.b >= i));
+      const show = (x) => x.l < lanes - 1 || (x.l === lanes - 1 && !full.slice(x.a, x.b + 1).some(Boolean));
+      const box = (a, b, l) => `left:calc(${(a * 100) / 7}% + ${a ? 2 : 1}px);width:calc(${((b - a + 1) * 100) / 7}% - 4px);top:${28 + l * 22}px`;
+      const kw = this._week(days[0]);
+      html += `<div class="mweek">${days.map((d, i) => `<button class="mcell ${d.getMonth() === m.getMonth() ? '' : 'out'} ${i > 4 ? 'we' : ''} ${dayKey(d) === today ? 'now' : ''}" data-a="mday" data-v="${+d}" aria-label="${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}, ${items.filter((x) => x.a <= i && x.b >= i).length} Termine"><span class="d">${d.getDate()}</span>${i ? '' : `<small>KW ${kw}</small>`}</button>`).join('')}
+        ${items.filter(show).map((x) => (wide(x) ? `<div class="mbar" style="${box(x.a, x.b, x.l)};background:${x.e.color}">${esc(x.e.title)}</div>` : `<div class="mbar t" style="${box(x.a, x.b, x.l)};border-color:${x.e.color}"><span>${hhmm(x.e.start)} </span>${esc(x.e.title)}</div>`)).join('')}
+        ${days.map((_, i) => { const n = items.filter((x) => !show(x) && x.a <= i && x.b >= i).length; return n ? `<div class="mbar more" style="${box(i, i, lanes - 1)}">+${n}</div>` : ''; }).join('')}</div>`;
+    }
+    this._put('mgrid', html);
+  }
+
+  _week(d) {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+    return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+  }
+
+  _showDay(ms) {
+    const d = new Date(Number(ms)), next = new Date(d); next.setDate(next.getDate() + 1);
+    const got = (this._cache || {})[dayKey(this._month)], list = (got ? got.events : []).filter((e) => this._covers(e, d));
+    const when = (e) => (e.all || (e.start < d && e.end >= next) ? 'Ganztägig' : e.start < d ? `bis ${hhmm(e.end)}` : e.end >= next || +e.start === +e.end ? `ab ${hhmm(e.start)}` : `${hhmm(e.start)} bis ${hhmm(e.end)}`);
+    this._put('mday', `<div class="box"><h2>${d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><div class="list">${list.map((e) => `<div class="ev"><b>${when(e)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`).join('') || '<div class="mut">Keine Termine.</div>'}</div><button data-a="mdayoff" style="font-weight:600">Schließen</button></div>`);
+    this.$('mday').classList.add('show');
+  }
+
   async _loadEvents() {
     if (!this._hass) return;
     const cals = this._config.calendars || this._ids('calendar');
     if (!cals.length) return;
     const from = new Date(); from.setHours(0, 0, 0, 0);
     const to = new Date(from); to.setDate(to.getDate() + 5);
-    const q = `?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`;
-    const parse = (v) => (v.dateTime ? new Date(v.dateTime) : new Date(`${v.date}T00:00:00`));
-    const parts = await Promise.allSettled(cals.map(async (id, i) => {
-      const st = this._hass.states[id];
-      const res = await this._hass.callApi('GET', `calendars/${id}${q}`);
-      return res.map((e) => ({ start: parse(e.start), end: parse(e.end), all: !e.start.dateTime, title: e.summary, cal: (st && st.attributes.friendly_name) || id, color: COLORS[i % COLORS.length] }));
-    }));
-    const good = parts.filter((p) => p.status === 'fulfilled');
-    this._calError = !good.length;
-    if (good.length) this._events = good.flatMap((p) => p.value).sort((a, b) => (b.all - a.all) || a.start - b.start);
+    const got = await this._fetchEvents(cals, from, to);
+    this._calError = got.failed.length === cals.length;
+    if (!this._calError) this._events = got.events;
     this._calKey = cals.join();
     this._renderCal();
   }
@@ -694,15 +863,22 @@ class WandpanelCard extends HTMLElement {
     if (!b) return;
     const v = b.dataset.v;
     switch (b.dataset.a) {
+      case 'month': this._openMonth(); break;
+      case 'mstep': this._openMonth(Number(v)); break;
+      case 'mnow': this._openMonth(); break;
+      case 'mclose': this._closeMonth(); break;
+      case 'mday': this._showDay(v); break;
+      case 'mdayoff': this.$('mday').classList.remove('show'); break;
       case 'day': this._day = Number(v); this._renderCal(); break;
-      case 'floor': this._plugView = false; this._floor = v || (this._floor === undefined ? undefined : null); this._sel = undefined; this._render(); break;
+      case 'floor': this._plugView = this._heatView = false; this._floor = v || (this._floor === undefined ? undefined : null); this._sel = undefined; this._render(); break;
       case 'room': {
         const r = this._shown.find((x) => x.id === v);
         this._sel = v; this._render();
         if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets });
         break;
       }
-      case 'plugs': this._plugView = true; this._render(); break;
+      case 'heat': this._heatView = true; this._render(); break;
+      case 'plugs': this._plugView = true; this._heatView = false; this._render(); break;
       case 'plug': {
         const st = this._hass.states[v];
         const plug = this._plugs().find((x) => x.id === v);
