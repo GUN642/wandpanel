@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.2
+ * Wandpanel für Home Assistant. Version 1.3
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.2';
+const VERSION = '1.3';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -80,6 +80,12 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .room.lit.sel{box-shadow:inset 0 0 0 3px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
 .dim{padding:0 14px}
 .dim input{width:100%;height:44px;margin:0;accent-color:var(--acc)}
+.bar{height:12px;background:var(--btn)}
+.bar i{display:block;height:12px;background:var(--cy)}
+.pv{font-size:34px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.two span{font-size:15px}
 .sec{display:flex;flex-direction:column;gap:8px}
 .state{font-size:24px;font-weight:600;line-height:1.2}
 .ok{color:var(--cy)}.warn{color:var(--acc)}.bad{color:var(--red)}
@@ -109,6 +115,7 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .full .menu{display:flex}
 .root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
 .full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
+.full .right{grid-template-rows:auto minmax(0,1fr) auto}
 .full .mid{min-height:0;display:flex}
 .full .mid .p{flex:1}
 .rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
@@ -121,6 +128,7 @@ main,.col{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 `;
 
 const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
+const PLUG = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>';
 const panel = (id, cls = '') => `<section class="p ${cls}"><div class="i" id="${id}"></div></section>`;
 
 class WandpanelCard extends HTMLElement {
@@ -199,7 +207,7 @@ class WandpanelCard extends HTMLElement {
           <div class="mid"><section class="p" style="flex:1"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
             <div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section></div>
-          <div class="col">${panel('alarm')}${panel('lock')}</div>
+          <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}</div>
         </main>
         <nav id="nav" aria-label="Szenen"></nav>
       </div>
@@ -234,7 +242,7 @@ class WandpanelCard extends HTMLElement {
 
   _ids(domain) {
     const reg = this._hass.entities || {};
-    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && reg[id].hidden));
+    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && (reg[id].hidden || reg[id].entity_category)));
   }
 
   _area(id) {
@@ -295,6 +303,48 @@ class WandpanelCard extends HTMLElement {
     return rooms.filter((r) => !hide.includes(r.name)).sort((a, b) => !!a.zone - !!b.zone || a.name.localeCompare(b.name, 'de'));
   }
 
+  /* Nur echte Steckdosen. Schalter des Stromspeichers werden bewusst nie gezeigt. */
+  _plugs() {
+    const reg = this._hass.entities || {}, S = this._hass.states;
+    const hide = this._config.hide_plugs || [];
+    const ids = this._config.plugs || this._ids('switch').filter((id) => (reg[id] || {}).platform === 'meross_lan' || S[id].attributes.device_class === 'outlet');
+    return ids.filter((id) => S[id] && (reg[id] || {}).platform !== 'senec' && !hide.includes(id)).map((id) => {
+      const dev = (reg[id] || {}).device_id, d = (this._hass.devices || {})[dev];
+      const w = dev && this._ids('sensor').find((x) => (reg[x] || {}).device_id === dev && S[x].attributes.device_class === 'power' && !dead(S[x]));
+      return { id, st: S[id], name: (d && (d.name_by_user || d.name)) || S[id].attributes.friendly_name || id, own: S[id].attributes.friendly_name || id, dev, watt: w ? this._watt(w) : null };
+    }).map((p, i, all) => ({ ...p, name: p.dev && all.filter((x) => x.dev === p.dev).length > 1 ? p.own : p.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  _plugTiles(plugs) {
+    return plugs.map((p) => {
+      const on = p.st.state === 'on';
+      return `<button class="room ${on ? 'lit' : ''}" data-a="plug" data-v="${esc(p.id)}" aria-pressed="${on}" style="--gl:50px;--gp:25%">
+      <span class="row" style="align-items:flex-start"><span class="n">${esc(p.name)}</span>${PLUG}</span>
+      <span class="row" style="align-items:baseline"><span class="t">${on && p.watt !== null ? `${num(p.watt, 0)} W` : ''}</span><span>${dead(p.st) ? 'Nicht erreichbar' : on ? 'An' : 'Aus'}</span></span></button>`;
+    }).join('');
+  }
+
+  _watt(id) {
+    const st = this._hass.states[id];
+    if (dead(st) || isNaN(st.state)) return null;
+    return Number(st.state) * ({ kW: 1000, MW: 1e6 }[st.attributes.unit_of_measurement] || 1);
+  }
+
+  _renderEnergy(S) {
+    const c = { solar: 'sensor.senec_solar_generated_power', house: 'sensor.senec_house_power', charge: 'sensor.senec_battery_charge_power', discharge: 'sensor.senec_battery_discharge_power', percent: 'sensor.senec_battery_charge_percent', grid: 'sensor.senec_grid_state_power', ...(this._config.energy || {}) };
+    const known = Object.values(c).some((id) => S[id]);
+    this.$('energy').parentElement.style.display = known ? '' : 'none';
+    if (!known) return;
+    const kw = (w) => (w === null ? 'k. A.' : `${num(Math.abs(w) / 1000, 1)} kW`);
+    const grid = this._watt(c.grid), ch = this._watt(c.charge) || 0, dis = this._watt(c.discharge) || 0;
+    const pc = dead(S[c.percent]) || isNaN(S[c.percent].state) ? null : Math.max(0, Math.min(100, Number(S[c.percent].state)));
+    const what = ch >= 50 ? `lädt ${kw(ch)}` : dis >= 50 ? `liefert ${kw(dis)}` : pc !== null && pc < 1 ? 'leer' : pc !== null && pc > 99 ? 'voll' : 'ruht';
+    this._put('energy', `<h2>Energie</h2><div class="row" style="justify-content:flex-start;align-items:baseline;gap:10px"><span class="pv ok">${kw(this._watt(c.solar))}</span><span class="mut">vom Dach</span></div>
+      <div class="two"><div><b>${kw(this._watt(c.house))}</b><span class="mut">Haus</span></div><div><b class="${grid !== null && grid <= -50 ? 'ok' : ''}">${kw(grid)}</b><span class="mut">${grid !== null && grid <= -50 ? 'Einspeisung' : 'aus dem Netz'}</span></div></div>
+      ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}`);
+  }
+
   _floors(rooms) {
     const reg = this._hass.floors || {};
     const ids = [...new Set(rooms.map((r) => r.floor))];
@@ -331,12 +381,18 @@ class WandpanelCard extends HTMLElement {
     this._shown = shown; this._all = rooms;
 
     this._renderHead(rooms);
-    this._put('tabs', `<h2>Räume</h2>${floors.length ? `<div class="tabs">${floors.map((f) => `<button data-a="floor" data-v="${esc(f.id ?? '')}" class="${f.id === this._floor ? 'on' : ''}" aria-pressed="${f.id === this._floor}">${esc(f.name)}</button>`).join('')}</div>` : ''}`);
-    this._put('rooms', shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
+    const plugs = this._plugs();
+    if (!plugs.length) this._plugView = false;
+    const pv = !!this._plugView;
+    const tabs = (floors.length ? floors : plugs.length ? [{ id: undefined, name: 'Licht' }] : []).map((f) => [`data-a="floor" data-v="${esc(f.id ?? '')}"`, !pv && f.id === this._floor, f.name]);
+    if (plugs.length) tabs.push(['data-a="plugs"', pv, 'Steckdosen']);
+    this._put('tabs', `<h2>${pv ? 'Steckdosen' : 'Räume'}</h2>${tabs.length ? `<div class="tabs">${tabs.map((t) => `<button ${t[0]} class="${t[1] ? 'on' : ''}" aria-pressed="${t[1]}">${esc(t[2])}</button>`).join('')}</div>` : ''}`);
+    this._put('rooms', pv ? this._plugTiles(plugs) : shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
       <span class="row" style="align-items:flex-start"><span class="n">${esc(r.name)}</span>${BULB}</span>
       <span class="row" style="align-items:baseline"><span class="t">${r.temp || ''}</span><span>${r.dead ? 'Nicht erreichbar' : r.on ? r.level + ' %' : 'Aus'}</span></span></button>`).join('')
       || '<div class="mut" style="padding:12px;grid-column:1/-1">Noch keine Lichter gefunden.</div>');
-    this.$('rooms').classList.toggle('few', shown.length <= 4);
+    this.$('rooms').classList.toggle('few', (pv ? plugs : shown).length <= 4);
+    this.$('dim').parentElement.style.display = pv ? 'none' : '';
     if (!this._dragging) {
       this._put('dimlabel', sel ? `<b style="font-weight:600">${esc(sel.name)}</b><span class="mut">Licht ${sel.level} %</span>` : '<span></span><span></span>');
       this.$('dimlabel').lastElementChild.textContent = sel ? `Licht ${sel.level} %` : '';
@@ -350,6 +406,7 @@ class WandpanelCard extends HTMLElement {
     this._subscribeTodo(false);
     this._renderCal();
     this._renderTodo();
+    this._renderEnergy(S);
     this._renderAlarm(S);
     this._renderLock(S);
     this._tick();
@@ -493,6 +550,8 @@ class WandpanelCard extends HTMLElement {
     if (next) foot.push([`${dayKey(next.start) === dayKey(now) ? 'Heute' : next.start.toLocaleDateString('de-DE', { weekday: 'long' })}, ${hhmm(next.start)}`, next.title]);
     if (S[this._lockId]) foot.push(['Haustür', LOCK[S[this._lockId].state] || 'Nicht erreichbar']);
     if (S[this._alarmId]) foot.push(['Alarmanlage', ALARM[S[this._alarmId].state] || 'Nicht erreichbar']);
+    const bat = S[(this._config.energy || {}).percent || 'sensor.senec_battery_charge_percent'];
+    if (!dead(bat)) foot.push(['Speicher', `${num(bat.state, 0)} %`]);
     this._put('idle', `<div class="row"><span>${now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span>${w && !dead(w) ? `${num(w.attributes.temperature ?? 0, 0)} °C, ${esc(WEATHER[w.state] || w.state)}` : ''}</span></div>
       <div class="big">${hhmm(now)}</div><div class="foot">${foot.map((f) => `<div><small>${esc(f[0])}</small>${esc(f[1])}</div>`).join('')}</div>`);
   }
@@ -589,11 +648,17 @@ class WandpanelCard extends HTMLElement {
     const v = b.dataset.v;
     switch (b.dataset.a) {
       case 'day': this._day = Number(v); this._renderCal(); break;
-      case 'floor': this._floor = v || null; this._sel = undefined; this._render(); break;
+      case 'floor': this._plugView = false; this._floor = v || (this._floor === undefined ? undefined : null); this._sel = undefined; this._render(); break;
       case 'room': {
         const r = this._shown.find((x) => x.id === v);
         this._sel = v; this._render();
         if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets });
+        break;
+      }
+      case 'plugs': this._plugView = true; this._render(); break;
+      case 'plug': {
+        const st = this._hass.states[v];
+        if (!dead(st)) this._call('switch', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: v });
         break;
       }
       case 'scene': this._call('scene', 'turn_on', { entity_id: v }); break;
