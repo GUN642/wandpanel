@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.0
+ * Wandpanel für Home Assistant. Version 1.2
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.0';
+const VERSION = '1.2';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -164,6 +164,7 @@ class WandpanelCard extends HTMLElement {
     if (this._hass && !this._built) this._build();
     this._timer = setInterval(() => this._tick(), 1000);
     this._calTimer = setInterval(() => this._loadEvents(), 300000);
+    this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
     this._touch = () => { this._last = Date.now(); };
     ['pointerdown', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
     this._last = Date.now();
@@ -173,6 +174,7 @@ class WandpanelCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._timer);
     clearInterval(this._calTimer);
+    clearInterval(this._pullTimer);
     ['pointerdown', 'keydown'].forEach((e) => window.removeEventListener(e, this._touch));
     this._dropTodo();
   }
@@ -213,6 +215,7 @@ class WandpanelCard extends HTMLElement {
     this._render();
     this._subscribeTodo(true);
     this._loadEvents();
+    this._pullCalendars();
   }
 
   _layout() {
@@ -252,9 +255,13 @@ class WandpanelCard extends HTMLElement {
     const areas = this._hass.areas || {};
     const map = new Map();
     const loose = [];
+    const zones = [];
     for (const id of this._ids('light')) {
       const a = S[id].attributes;
-      if (a.hue_type === 'zone') continue;
+      if (a.hue_type === 'zone') {
+        zones.push({ id, name: a.friendly_name || id, floor: null, lights: [], group: id, zone: true });
+        continue;
+      }
       const area = this._area(id);
       if (area && areas[area]) {
         if (!map.has(area)) map.set(area, { id: area, name: areas[area].name, floor: areas[area].floor_id || null, lights: [], group: null });
@@ -270,6 +277,7 @@ class WandpanelCard extends HTMLElement {
       if (!a.is_hue_group && covered.has(name)) continue;
       rooms.push({ id, name, floor: null, lights: a.is_hue_group ? [] : [id], group: a.is_hue_group ? id : null });
     }
+    if (this._config.zones !== false) rooms.push(...zones);
     for (const r of rooms) {
       r.targets = r.group ? [r.group] : r.lights;
       const alive = r.targets.filter((id) => !dead(S[id]));
@@ -284,7 +292,7 @@ class WandpanelCard extends HTMLElement {
       if (r && r.temp === undefined) r.temp = `${num(S[id].state, 1)}°`;
     }
     const hide = this._config.hide_rooms || [];
-    return rooms.filter((r) => !hide.includes(r.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    return rooms.filter((r) => !hide.includes(r.name)).sort((a, b) => !!a.zone - !!b.zone || a.name.localeCompare(b.name, 'de'));
   }
 
   _floors(rooms) {
@@ -351,7 +359,7 @@ class WandpanelCard extends HTMLElement {
     const S = this._hass.states;
     const now = new Date();
     const w = S[this._pick('weather', 'weather')];
-    const lit = rooms.filter((r) => r.on).length;
+    const lit = rooms.filter((r) => r.on && !r.zone).length;
     const facts = [];
     if (w && !dead(w)) {
       const t = w.attributes.temperature;
@@ -509,6 +517,16 @@ class WandpanelCard extends HTMLElement {
     if (good.length) this._events = good.flatMap((p) => p.value).sort((a, b) => (b.all - a.all) || a.start - b.start);
     this._calKey = cals.join();
     this._renderCal();
+  }
+
+  /* Verlinkte Kalender holt Home Assistant sonst nur einmal am Tag. */
+  async _pullCalendars() {
+    if (!this._hass) return;
+    const reg = this._hass.entities || {};
+    const ids = (this._config.calendars || this._ids('calendar')).filter((id) => reg[id] && reg[id].platform === 'remote_calendar');
+    if (!ids.length) return;
+    try { await this._hass.callService('homeassistant', 'update_entity', { entity_id: ids }, undefined, false); } catch (e) { return; }
+    await this._loadEvents();
   }
 
   async _subscribeTodo(force) {
