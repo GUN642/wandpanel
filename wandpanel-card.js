@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.8
+ * Wandpanel für Home Assistant. Version 1.9
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.8';
+const VERSION = '1.9';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -74,11 +74,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .tabs{display:flex;gap:4px;padding-right:14px}
 .tabs button{padding:0 16px;font-weight:600}
 .tabs .on{background:var(--tx)!important}
-.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(104px,1fr);gap:6px;padding:6px;border:2px solid #3d6470}
-.room{hyphens:auto;padding:11px 14px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;background:var(--tile);min-height:0;min-width:0;overflow:hidden}
+.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:88px;gap:6px;padding:6px;border:2px solid #3d6470}
+.room{hyphens:auto;padding:9px 12px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;background:var(--tile);min-height:0;min-width:0;overflow:hidden}
 .room .row{min-width:0;width:100%;gap:6px}
-.room .n{font-size:18px;font-weight:600;line-height:1.15;min-width:0;overflow-wrap:anywhere;hyphens:auto}
-.room .t{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.room .n{font-size:17px;font-weight:600;line-height:1.15;min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.room .t{font-size:21px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
 .room svg{flex:none}
 .room.sel{box-shadow:inset 0 0 0 3px var(--cy)}
 .room.lit{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--pan));box-shadow:inset 0 0 0 1px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
@@ -88,6 +88,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .bar{height:12px;background:var(--btn)}
 .bar i{display:block;height:12px;background:var(--cy)}
 .pv{font-size:34px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.carrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.carrow b{display:block;font-size:26px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
+.car .i{justify-content:space-between}
+.car .btns button{min-height:56px;font-size:17px}
+.car .btns button:disabled{opacity:.5}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .two b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .two span{font-size:15px}
@@ -154,15 +159,18 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
 .full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
 .full .right{grid-template-rows:auto minmax(0,1fr) auto}
-.full .mid{min-height:0;display:flex}
-.full .mid .p{flex:1}
+.full .mid{min-height:0;display:flex;flex-direction:column;gap:12px}
+.full .mid.two-p .p:first-child{flex:0 1 auto}
+.full .mid.two-p .rooms{flex:0 1 auto;min-height:200px}
+.full .mid .p{flex:1 1 auto;min-height:0}
+.full .mid .car{flex:1 0 auto}
 .rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
 .rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
 nav{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
-main,.col{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+main,.col,.mid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 @media (max-width:999px){.mid{order:-1}}
-@media (max-width:600px){.month{padding-left:6px;padding-right:6px}.mhead h2{font-size:20px}.mhead button{padding:0 10px}.mdow,.mweek,#mgrid{gap:2px}.mcell{padding:2px 4px}.mcell small,.mbar span{display:none}.mbar{font-size:11px;padding:0 3px}.mbar.t{border-left-width:3px}.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:11px}}
+@media (max-width:600px){.month{padding-left:6px;padding-right:6px}.mhead h2{font-size:20px}.mhead button{padding:0 10px}.mdow,.mweek,#mgrid{gap:2px}.mcell{padding:2px 4px}.mcell small,.mbar span{display:none}.mbar{font-size:11px;padding:0 3px}.mbar.t{border-left-width:3px}.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:9px 10px}.room .n{font-size:16px}}
 `;
 
 const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
@@ -245,9 +253,9 @@ class WandpanelCard extends HTMLElement {
           <div class="col">${panel('cal')}
             <section class="p"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
             <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
-          <div class="mid"><section class="p" style="flex:1"><div class="i">
+          <div class="mid"><section class="p"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
-            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section></div>
+            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section>${panel('car', 'car')}</div>
           <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}</div>
         </main>
         <nav id="nav" aria-label="Szenen"></nav>
@@ -438,6 +446,66 @@ class WandpanelCard extends HTMLElement {
       ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}`);
   }
 
+  /* Auto und Wallbox: Werte aus SENEC (Wallbox) und Volkswagen Connect (Auto, nur lesend). */
+  _car() {
+    const reg = this._hass.entities || {}, S = this._hass.states, c = this._config.car || {};
+    const find = (test) => Object.keys(reg).find((id) => S[id] && test(id, reg[id]));
+    const wb = (key) => find((id, e) => e.platform === 'senec' && id.endsWith(`_wallbox_${c.wallbox || 1}_${key}`));
+    const vw = (key) => find((id, e) => e.platform === 'volkswagen_connect' && e.translation_key === key);
+    const ids = {
+      mode: c.mode || wb('mode'), power: c.power || wb('power'), plugged: wb('ev_connected'), state: wb('state'), locked: wb('prohibit_usage'), smart: wb('smart_charge_active'),
+      soc: c.soc || vw('soc'), range: c.range || vw('electric_range'), left: vw('charge_time_remaining'), seen: vw('last_report'),
+    };
+    return ids.mode || ids.state || ids.soc ? ids : null;
+  }
+
+  _renderCar(S) {
+    const c = this._config.car === false ? null : this._car();
+    this.$('car').parentElement.style.display = c ? '' : 'none';
+    this.$('car').parentElement.parentElement.classList.toggle('two-p', !!c);
+    if (!c) return;
+    const val = (id) => (id && !dead(S[id]) ? S[id].state : null), yes = (v) => ['on', '1', '1.0', 'true', 'True'].includes(v);
+    const n = (id) => { const v = val(id); return v === null || v === '' || isNaN(v) ? null : Number(v); };
+    const watt = c.power ? this._watt(c.power) : null, charging = watt !== null && watt >= 100;
+    const text = val(c.state) || '', bad = /fehler|error|verschwei/i.test(text);
+    const real = c.mode ? val(c.mode) : c.locked && val(c.locked) !== null ? (yes(val(c.locked)) ? 'locked' : yes(val(c.smart)) ? 'optimized' : 'fast') : null;
+    if (this._want && (this._want.mode === real || Date.now() - this._want.at > 60000)) this._want = null;
+    const mode = this._want ? this._want.mode : real;
+    const plugged = yes(val(c.plugged));
+    const status = bad ? text : c.state && !text ? 'Wallbox nicht erreichbar' : charging ? `Lädt mit ${num(watt / 1000, 1)} kW` : !c.plugged ? '' : !plugged ? 'Nicht angesteckt' : mode === 'locked' ? 'Angesteckt, gestoppt' : mode === 'optimized' ? 'Angesteckt, wartet auf Überschuss' : 'Angesteckt, lädt nicht';
+    const soc = n(c.soc), range = n(c.range), left = n(c.left);
+    const cells = [];
+    if (c.soc) cells.push([soc === null ? 'k. A.' : `${num(soc, 0)} %`, 'Ladestand']);
+    if (range !== null) cells.push([`${num(range, 0)} km`, 'Reichweite']);
+    if (charging && left) {
+      const u = S[c.left].attributes.unit_of_measurement, ms = left * ({ s: 1000, h: 3600000 }[u] || 60000);
+      cells.push([hhmm(new Date(new Date(S[c.left].last_updated).getTime() + ms)), 'Fertig etwa']);
+    } else if (watt !== null) cells.push([`${num(watt / 1000, 1)} kW`, 'Ladeleistung']);
+    const names = { optimized: 'Überschuss', fast: 'Schnell', comfort: 'Komfort', locked: 'Stopp' };
+    if (!c.mode && real) cells.push([names[real] === 'Stopp' ? 'Gesperrt' : names[real], 'Modus']);
+    const opts = c.mode ? ['optimized', 'fast', 'comfort', 'locked'].filter((o) => (S[c.mode].attributes.options || []).includes(o)) : [];
+    const seen = val(c.seen), d = seen && new Date(seen);
+    this._put('car', `<div class="row"><h2>Auto</h2><span class="cut ${bad ? 'bad' : charging ? 'ok' : 'mut'}" style="font-weight:${bad || charging ? 600 : 400}">${esc(status)}</span></div>
+      <div class="carrow">${cells.slice(0, 3).map((x) => `<div><b>${esc(x[0])}</b><span class="mut">${x[1]}</span></div>`).join('')}</div>
+      ${soc === null ? '' : `<div><div class="bar"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></div>${d && !isNaN(d) ? `<div class="mut" style="font-size:14px;margin-top:4px">Stand ${dayKey(d) === dayKey(new Date()) ? '' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ' '}${hhmm(d)} Uhr</div>` : ''}</div>`}
+      ${opts.length ? `<div class="btns">${opts.map((o) => `<button data-a="charge" data-v="${o}" class="${o === mode ? 'on' : ''}" aria-pressed="${o === mode}" ${this._want || real === null ? 'disabled' : ''}>${names[o]}</button>`).join('')}</div>` : ''}`);
+  }
+
+  async _charge(v) {
+    const c = this._car();
+    if (!c || !c.mode || this._want || this._hass.states[c.mode].state === v) return;
+    this._want = { mode: v, at: Date.now() };
+    this._renderCar(this._hass.states);
+    const ok = await this._call('select', 'select_option', { entity_id: c.mode, option: v });
+    if (ok === false) { this._want = null; this._renderCar(this._hass.states); return; }
+    setTimeout(() => {
+      if (!this._want) return;
+      const real = (this._hass.states[c.mode] || {}).state;
+      if (real !== this._want.mode) this._toast('Die Wallbox hat den Wechsel nicht bestätigt.');
+      this._want = null; this._renderCar(this._hass.states);
+    }, 60000);
+  }
+
   _floors(rooms) {
     const reg = this._hass.floors || {};
     const ids = [...new Set(rooms.map((r) => r.floor))];
@@ -505,6 +573,7 @@ class WandpanelCard extends HTMLElement {
     this._renderCal();
     this._renderTodo();
     this._renderEnergy(S);
+    this._renderCar(S);
     this._renderLeak(S);
     this._renderAlarm(S);
     this._renderLock(S);
@@ -899,6 +968,7 @@ class WandpanelCard extends HTMLElement {
         if (plug && !this._fixed(plug) && !dead(st)) this._call('switch', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: v });
         break;
       }
+      case 'charge': this._charge(v); break;
       case 'scene': this._call('scene', 'turn_on', { entity_id: v }); break;
       case 'alloff': {
         const ids = this._all.filter((r) => r.on).flatMap((r) => r.targets);
