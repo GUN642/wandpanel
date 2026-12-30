@@ -1,0 +1,645 @@
+/*
+ * Wandpanel für Home Assistant. Version 1.0
+ * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
+ * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
+ */
+const VERSION = '1.0';
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const num = (v, digits) => Number(v).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const dead = (st) => !st || st.state === 'unavailable' || st.state === 'unknown';
+
+const WEATHER = {
+  'clear-night': 'Klare Nacht', cloudy: 'Bewölkt', exceptional: 'Unwetter', fog: 'Nebel', hail: 'Hagel',
+  lightning: 'Gewitter', 'lightning-rainy': 'Gewitter mit Regen', partlycloudy: 'Leicht bewölkt', pouring: 'Starkregen',
+  rainy: 'Regen', snowy: 'Schnee', 'snowy-rainy': 'Schneeregen', sunny: 'Sonnig', windy: 'Windig', 'windy-variant': 'Windig',
+};
+const ALARM = {
+  disarmed: 'Unscharf', armed_home: 'Scharf, zu Hause', armed_away: 'Scharf, abwesend', armed_night: 'Scharf, Nacht',
+  armed_vacation: 'Scharf, Urlaub', armed_custom_bypass: 'Scharf', arming: 'Wird scharf', pending: 'Eingang offen',
+  disarming: 'Wird unscharf', triggered: 'ALARM',
+};
+const LOCK = {
+  locked: 'Abgeschlossen', unlocked: 'Aufgeschlossen', locking: 'Schließt ab', unlocking: 'Schließt auf',
+  open: 'Tür offen', opening: 'Öffnet', jammed: 'Klemmt',
+};
+const COLORS = ['#5fe3ea', '#ff8a4c', '#c9b6ff', '#7dff9b', '#ff9bc4', '#8fb8ff'];
+
+const CSS = `
+:host{display:block;--acc:#f4e04d;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--red:#ff5d5d}
+*{box-sizing:border-box}
+.root{background:var(--bg);background-image:linear-gradient(#0d161b 1px,transparent 1px),linear-gradient(90deg,#0d161b 1px,transparent 1px);background-size:48px 48px;color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;line-height:1.35;padding:16px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{border:0;margin:0;background:var(--btn);cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+h2{margin:0;font-size:18px;font-weight:600}
+.mut{color:var(--mut)}
+.p{background:var(--line);padding:1px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));display:flex;min-width:0;min-height:0}
+.i{background:var(--pan);clip-path:polygon(0 0,calc(100% - 19.6px) 0,100% 19.6px,100% 100%,19.6px 100%,0 calc(100% - 19.6px));flex:1;min-width:0;min-height:0;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.scroll{overflow-y:auto;min-height:0;flex:1;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 32px}
+.clock{font-size:66px;line-height:64px;font-weight:600;color:var(--acc);font-variant-numeric:tabular-nums}
+.when{display:flex;align-items:center;gap:22px}
+.when b{display:block;font-size:22px;font-weight:600;line-height:1.2}
+.facts{display:flex;align-items:center;gap:28px}
+.facts b{display:block;font-size:24px;font-weight:600;line-height:1.15}
+.menu{width:48px;height:48px;display:none;align-items:center;justify-content:center;padding:0}
+.days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.days button{padding:6px 0;background:var(--tile);text-align:center;line-height:1.25}
+.days b{display:block;font-size:20px;font-weight:600}
+.days small{font-size:14px}
+.on{background:var(--acc)!important;color:#0b1217!important}
+.ev{display:grid;grid-template-columns:52px 10px minmax(0,1fr);gap:10px;margin-bottom:12px;line-height:1.25}
+.ev i{width:10px;height:10px;margin-top:6px}
+.ev b{font-weight:600;font-variant-numeric:tabular-nums}
+.ev small{font-size:14px;color:var(--mut)}
+.task{width:100%;background:none;display:flex;align-items:center;gap:14px;text-align:left;padding:0;font-size:17px}
+.task svg{flex:none}
+.task.done{color:#8aa3ab;text-decoration:line-through}
+.add{display:flex;gap:4px}
+.add input{flex:1;min-width:0;height:44px;border:0;border-radius:0;background:var(--tile);padding:0 12px;font-size:16px;-webkit-user-select:text;user-select:text}
+.add input::placeholder{color:var(--mut)}
+.add button{width:48px;font-size:24px;padding:0}
+.tabs{display:flex;gap:4px;padding-right:14px}
+.tabs button{padding:0 16px;font-weight:600}
+.tabs .on{background:var(--tx)!important}
+.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(104px,1fr);gap:6px;padding:6px;border:2px solid #3d6470}
+.room{hyphens:auto;padding:11px 14px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;background:var(--tile);min-height:0;min-width:0;overflow:hidden}
+.room .row{min-width:0;width:100%;gap:6px}
+.room .n{font-size:18px;font-weight:600;line-height:1.15;min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.room .t{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.room svg{flex:none}
+.room.sel{box-shadow:inset 0 0 0 3px var(--cy)}
+.room.lit{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--pan));box-shadow:inset 0 0 0 1px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
+.room.lit.sel{box-shadow:inset 0 0 0 3px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
+.dim{padding:0 14px}
+.dim input{width:100%;height:44px;margin:0;accent-color:var(--acc)}
+.sec{display:flex;flex-direction:column;gap:8px}
+.state{font-size:24px;font-weight:600;line-height:1.2}
+.ok{color:var(--cy)}.warn{color:var(--acc)}.bad{color:var(--red)}
+.btns{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
+.btns button{font-weight:600;padding:0 4px;font-size:15px}
+.link{display:flex;align-items:center;justify-content:center;min-height:44px;background:var(--btn);color:var(--tx);font-weight:600;text-decoration:none}
+nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
+.over{position:fixed;inset:0;z-index:30;display:none}
+.over.show{display:flex}
+.idle{background:#000;color:#d9e6e9;font-family:'Chakra Petch',-apple-system,sans-serif;flex-direction:column;justify-content:space-between;padding:5vmin;cursor:pointer;font-size:clamp(18px,2.3vw,30px);font-weight:500}
+.idle .big{font-size:31vw;line-height:.85;font-weight:600;letter-spacing:-.03em;color:var(--acc);font-variant-numeric:tabular-nums}
+.idle .foot{display:flex;flex-wrap:wrap;gap:2vw 6vw}
+.idle small{display:block;color:var(--mut);font-size:.75em}
+.pin{background:rgba(0,0,0,.8);align-items:center;justify-content:center;font-family:'Chakra Petch',-apple-system,sans-serif;color:var(--tx);font-size:18px}
+.box{background:var(--pan);border:1px solid #3d6470;padding:24px;width:320px;text-align:center}
+.dots{height:44px;font-size:34px;letter-spacing:10px;color:var(--acc);line-height:44px}
+.keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.keys button{padding:0}
+.keys button{height:62px;font-size:24px;font-weight:600}
+.keys .w{font-size:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;background:var(--tx);color:#0b1217;padding:12px 20px;font-weight:600;display:none;max-width:90vw}
+.toast.show{display:block}
+.alarm .root{background-image:none;background-color:#3a0808}
+@media (min-width:1000px) and (min-height:600px){
+.full .root{position:fixed;inset:0;z-index:20;overflow:hidden;grid-template-rows:64px minmax(0,1fr) 60px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+.full .menu{display:flex}
+.root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
+.full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
+.full .mid{min-height:0;display:flex}
+.full .mid .p{flex:1}
+.rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
+.rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
+nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+main,.col{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media (max-width:999px){.mid{order:-1}}
+@media (max-width:600px){.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:11px}}
+`;
+
+const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
+const panel = (id, cls = '') => `<section class="p ${cls}"><div class="i" id="${id}"></div></section>`;
+
+class WandpanelCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._html = {};
+    this._day = 0;
+    this._events = null;
+    this._todos = null;
+    this._tries = 0;
+    this._menuOpen = false;
+  }
+
+  static getStubConfig() { return { idle_minutes: 3 }; }
+
+  setConfig(config) {
+    if (config.pin !== undefined && !/^\d{4,8}$/.test(String(config.pin))) {
+      throw new Error('pin: bitte 4 bis 8 Ziffern in Anführungszeichen angeben');
+    }
+    this._config = { idle_minutes: 3, fullscreen: true, links: {}, ...config, links: config.links || {} };
+    if (config.accent && /^#[0-9a-f]{6}$/i.test(config.accent)) this.style.setProperty('--acc', config.accent);
+    if (this._built) this._render();
+  }
+
+  getCardSize() { return 12; }
+
+  set editMode(v) { this._edit = v; this._layout(); }
+  set preview(v) { this._edit = v; this._layout(); }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (!this._built) { if (this.isConnected) this._build(); return; }
+    if (old && old.states === hass.states && old.areas === hass.areas && old.entities === hass.entities) return;
+    clearTimeout(this._soon);
+    this._soon = setTimeout(() => this._render(), 60);
+  }
+
+  connectedCallback() {
+    if (this._hass && !this._built) this._build();
+    this._timer = setInterval(() => this._tick(), 1000);
+    this._calTimer = setInterval(() => this._loadEvents(), 300000);
+    this._touch = () => { this._last = Date.now(); };
+    ['pointerdown', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
+    this._last = Date.now();
+    if (this._built) { this._subscribeTodo(true); this._loadEvents(); }
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearInterval(this._calTimer);
+    ['pointerdown', 'keydown'].forEach((e) => window.removeEventListener(e, this._touch));
+    this._dropTodo();
+  }
+
+  $(id) { return this.shadowRoot.getElementById(id); }
+
+  _build() {
+    this._built = true;
+    if (!document.getElementById('wandpanel-font')) {
+      const l = document.createElement('link');
+      l.id = 'wandpanel-font'; l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&display=swap';
+      document.head.appendChild(l);
+    }
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div id="wrap">
+      <div class="root">
+        <header id="head"></header>
+        <main>
+          <div class="col">${panel('cal')}
+            <section class="p"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
+            <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
+          <div class="mid"><section class="p" style="flex:1"><div class="i">
+            <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
+            <div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section></div>
+          <div class="col">${panel('alarm')}${panel('lock')}</div>
+        </main>
+        <nav id="nav" aria-label="Szenen"></nav>
+      </div>
+      <div class="over idle" id="idle"></div>
+      <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
+      <div class="toast" id="toast" role="status"></div></div>`;
+    this.shadowRoot.addEventListener('click', (e) => this._click(e));
+    this.$('addform').addEventListener('submit', (e) => { e.preventDefault(); this._addTodo(); });
+    const dim = this.$('dim');
+    dim.addEventListener('input', () => { this._dragging = true; this.$('dimlabel').lastElementChild.textContent = `Licht ${dim.value} %`; });
+    dim.addEventListener('change', () => { this._dragging = false; this._setLevel(Number(dim.value)); });
+    this._layout();
+    this._render();
+    this._subscribeTodo(true);
+    this._loadEvents();
+  }
+
+  _layout() {
+    if (!this._built) return;
+    const full = this._config.fullscreen && !this._edit && !this._menuOpen;
+    this.$('wrap').classList.toggle('full', !!full);
+  }
+
+  _put(id, html) {
+    if (this._html[id] === html) return;
+    this._html[id] = html;
+    this.$(id).innerHTML = html;
+  }
+
+  /* ---------- Geräte finden ---------- */
+
+  _ids(domain) {
+    const reg = this._hass.entities || {};
+    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && reg[id].hidden));
+  }
+
+  _area(id) {
+    const e = (this._hass.entities || {})[id];
+    if (!e) return null;
+    return e.area_id || ((this._hass.devices || {})[e.device_id] || {}).area_id || null;
+  }
+
+  _pick(key, domain) {
+    const c = this._config[key];
+    if (c) return c;
+    const ids = this._ids(domain);
+    return ids.find((id) => !dead(this._hass.states[id])) || ids[0];
+  }
+
+  _rooms() {
+    const S = this._hass.states;
+    const areas = this._hass.areas || {};
+    const map = new Map();
+    const loose = [];
+    for (const id of this._ids('light')) {
+      const a = S[id].attributes;
+      if (a.hue_type === 'zone') continue;
+      const area = this._area(id);
+      if (area && areas[area]) {
+        if (!map.has(area)) map.set(area, { id: area, name: areas[area].name, floor: areas[area].floor_id || null, lights: [], group: null });
+        if (a.is_hue_group) map.get(area).group = id; else map.get(area).lights.push(id);
+      } else loose.push(id);
+    }
+    const rooms = [...map.values()];
+    const groups = loose.filter((id) => S[id].attributes.is_hue_group);
+    const covered = new Set(groups.flatMap((id) => S[id].attributes.lights || []));
+    for (const id of loose) {
+      const a = S[id].attributes;
+      const name = a.friendly_name || id;
+      if (!a.is_hue_group && covered.has(name)) continue;
+      rooms.push({ id, name, floor: null, lights: a.is_hue_group ? [] : [id], group: a.is_hue_group ? id : null });
+    }
+    for (const r of rooms) {
+      r.targets = r.group ? [r.group] : r.lights;
+      const alive = r.targets.filter((id) => !dead(S[id]));
+      const on = alive.filter((id) => S[id].state === 'on');
+      r.dead = alive.length === 0;
+      r.on = on.length > 0;
+      r.level = r.on ? Math.max(1, Math.round(on.reduce((s, id) => s + (S[id].attributes.brightness ?? 255), 0) / on.length / 2.55)) : 0;
+    }
+    for (const id of this._ids('sensor')) {
+      if (S[id].attributes.device_class !== 'temperature' || dead(S[id]) || isNaN(S[id].state)) continue;
+      const r = map.get(this._area(id));
+      if (r && r.temp === undefined) r.temp = `${num(S[id].state, 1)}°`;
+    }
+    const hide = this._config.hide_rooms || [];
+    return rooms.filter((r) => !hide.includes(r.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  _floors(rooms) {
+    const reg = this._hass.floors || {};
+    const ids = [...new Set(rooms.map((r) => r.floor))];
+    if (ids.filter(Boolean).length < 2 && ids.length < 2) return [];
+    return ids.map((id) => ({ id, name: id && reg[id] ? reg[id].name : 'Weitere', level: id && reg[id] ? reg[id].level ?? 0 : 99 }))
+      .sort((a, b) => a.level - b.level);
+  }
+
+  _scenes(room) {
+    if (!room) return [];
+    const S = this._hass.states;
+    return this._ids('scene').filter((id) => {
+      const a = S[id].attributes;
+      return a.group_name ? a.group_name === room.name : this._area(id) === room.id;
+    }).slice(0, 4).map((id) => {
+      const a = S[id].attributes;
+      let name = a.name || a.friendly_name || id;
+      if (name.startsWith(room.name + ' ')) name = name.slice(room.name.length + 1);
+      return { id, name };
+    });
+  }
+
+  /* ---------- Anzeige ---------- */
+
+  _render() {
+    if (!this._built || !this._hass || !this._config) return;
+    const S = this._hass.states;
+    const rooms = this._rooms();
+    const floors = this._floors(rooms);
+    if (!floors.some((f) => f.id === this._floor)) this._floor = floors.length ? floors[0].id : undefined;
+    const shown = floors.length ? rooms.filter((r) => r.floor === this._floor) : rooms;
+    let sel = shown.find((r) => r.id === this._sel);
+    if (!sel) { sel = shown.find((r) => r.on) || shown[0]; this._sel = sel && sel.id; }
+    this._shown = shown; this._all = rooms;
+
+    this._renderHead(rooms);
+    this._put('tabs', `<h2>Räume</h2>${floors.length ? `<div class="tabs">${floors.map((f) => `<button data-a="floor" data-v="${esc(f.id ?? '')}" class="${f.id === this._floor ? 'on' : ''}" aria-pressed="${f.id === this._floor}">${esc(f.name)}</button>`).join('')}</div>` : ''}`);
+    this._put('rooms', shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
+      <span class="row" style="align-items:flex-start"><span class="n">${esc(r.name)}</span>${BULB}</span>
+      <span class="row" style="align-items:baseline"><span class="t">${r.temp || ''}</span><span>${r.dead ? 'Nicht erreichbar' : r.on ? r.level + ' %' : 'Aus'}</span></span></button>`).join('')
+      || '<div class="mut" style="padding:12px;grid-column:1/-1">Noch keine Lichter gefunden.</div>');
+    this.$('rooms').classList.toggle('few', shown.length <= 4);
+    if (!this._dragging) {
+      this._put('dimlabel', sel ? `<b style="font-weight:600">${esc(sel.name)}</b><span class="mut">Licht ${sel.level} %</span>` : '<span></span><span></span>');
+      this.$('dimlabel').lastElementChild.textContent = sel ? `Licht ${sel.level} %` : '';
+      this.$('dim').value = sel ? sel.level : 0;
+      this.$('dim').disabled = !sel || sel.dead;
+    }
+    this._put('nav', this._scenes(sel).map((s) => `<button data-a="scene" data-v="${esc(s.id)}"><span class="cut" style="display:block">${esc(s.name)}</span></button>`).join('')
+      + '<button data-a="alloff">Alles aus</button><button data-a="idle">Ruhemodus</button>');
+    const cals = (this._config.calendars || this._ids('calendar')).join();
+    if (cals && cals !== this._calKey) { this._calKey = cals; this._loadEvents(); }
+    this._subscribeTodo(false);
+    this._renderCal();
+    this._renderTodo();
+    this._renderAlarm(S);
+    this._renderLock(S);
+    this._tick();
+  }
+
+  _renderHead(rooms) {
+    const S = this._hass.states;
+    const now = new Date();
+    const w = S[this._pick('weather', 'weather')];
+    const lit = rooms.filter((r) => r.on).length;
+    const facts = [];
+    if (w && !dead(w)) {
+      const t = w.attributes.temperature;
+      facts.push([t === undefined ? '' : `${num(t, 0)} °C`, WEATHER[w.state] || w.state]);
+    }
+    facts.push([lit, lit === 1 ? 'Raum beleuchtet' : 'Räume beleuchtet']);
+    const doors = this._doors();
+    if (doors.length) {
+      const open = doors.filter((id) => S[id].state === 'on').length;
+      facts.push([open ? `${open} offen` : 'Alles zu', 'Türen und Fenster']);
+    }
+    this._put('head', `<div class="when"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
+      <div class="facts">${facts.map((f) => `<div><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
+      <button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>`);
+  }
+
+  _doors() {
+    return this._ids('binary_sensor').filter((id) => ['door', 'window', 'opening', 'garage_door'].includes(this._hass.states[id].attributes.device_class) && !dead(this._hass.states[id]));
+  }
+
+  _renderCal() {
+    const base = new Date(); base.setHours(0, 0, 0, 0);
+    const days = [0, 1, 2, 3, 4].map((i) => { const d = new Date(base); d.setDate(d.getDate() + i); return d; });
+    const cals = this._config.calendars || this._ids('calendar');
+    let body;
+    if (!cals.length) body = '<div class="mut">Noch kein Kalender verbunden. Integration „Remote-Kalender“ hinzufügen.</div>';
+    else if (!this._events) body = `<div class="mut">${this._calError ? 'Kalender nicht erreichbar.' : 'Termine werden geladen.'}</div>`;
+    else {
+      const k = days[this._day], next = new Date(k); next.setDate(next.getDate() + 1);
+      const list = this._events.filter((e) => e.start < next && (e.end > k || (+e.start === +e.end && e.start >= k)));
+      body = list.map((e) => `<div class="ev"><b>${e.all || e.start < k ? 'Tag' : hhmm(e.start)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`).join('') || '<div class="mut">Keine Termine.</div>';
+    }
+    this._put('cal', `<h2>Kalender</h2><div class="days">${days.map((d, i) => `<button data-a="day" data-v="${i}" class="${i === this._day ? 'on' : ''}" aria-pressed="${i === this._day}"><small>${d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b></button>`).join('')}</div><div class="scroll">${body}</div>`);
+  }
+
+  _renderTodo() {
+    const id = this._pick('todo', 'todo');
+    const st = this._hass.states[id];
+    const items = this._todos || [];
+    const open = items.filter((t) => t.status !== 'completed');
+    this._put('todohead', `<h2 class="cut">${esc(this._config.todo_name || (st && st.attributes.friendly_name) || 'Aufgaben')}</h2><span class="mut" style="padding-right:10px">${open.length} offen</span>`);
+    const show = [...open, ...items.filter((t) => t.status === 'completed').slice(0, 3)];
+    this._put('todo', show.map((t) => {
+      const d = t.status === 'completed', c = d ? '#8aa3ab' : 'var(--acc)';
+      return `<button class="task ${d ? 'done' : ''}" data-a="todo" data-v="${esc(t.uid)}" aria-pressed="${d}"><svg aria-hidden="true" width="24" height="24" fill="none" stroke-width="2"><path d="M2 2h15l5 5v15H7l-5-5z" style="stroke:${c}"/>${d ? `<path d="M7 12l4 4 7-8" style="stroke:${c}"/>` : ''}</svg><span class="cut">${esc(t.summary)}</span></button>`;
+    }).join('') || `<div class="mut">${id ? 'Alles erledigt.' : 'Keine Liste gefunden.'}</div>`);
+    this.$('addform').style.display = id ? '' : 'none';
+  }
+
+  _link(key, label) {
+    const url = this._config.links[key];
+    return url && /^(https?|shortcuts|[a-z][a-z0-9+.-]*):/i.test(url) && !/^(javascript|data|vbscript):/i.test(url)
+      ? `<a class="link" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(label)}</a>` : '';
+  }
+
+  _renderAlarm(S) {
+    const id = this._pick('alarm', 'alarm_control_panel');
+    const st = S[id];
+    this._alarmId = id;
+    this.$('wrap').classList.toggle('alarm', !!st && st.state === 'triggered');
+    let html = '<h2>Alarmanlage</h2>';
+    if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('alarm', 'App öffnen')}</div>`;
+    else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('alarm', 'App öffnen')}</div>`;
+    else {
+      const f = st.attributes.supported_features || 0;
+      const cls = st.state === 'triggered' || st.state === 'pending' ? 'bad' : st.state === 'disarmed' ? 'warn' : 'ok';
+      html += `<div class="state ${cls}">${ALARM[st.state] || esc(st.state)}</div>`;
+      if (st.state === 'disarmed') {
+        html += `<div class="btns">${[[1, 'home', 'Zuhause'], [4, 'night', 'Nacht'], [2, 'away', 'Weg']].filter((x) => f & x[0]).map((x) => `<button data-a="arm" data-v="${x[1]}">${x[2]}</button>`).join('')}</div>`;
+      } else html += '<div class="btns"><button data-a="disarm">Unscharf schalten</button></div>';
+    }
+    const moves = this._ids('binary_sensor').filter((i) => ['motion', 'occupancy', 'presence'].includes(S[i].attributes.device_class) && !dead(S[i]))
+      .sort((a, b) => (S[b].state === 'on') - (S[a].state === 'on') || new Date(S[b].last_changed) - new Date(S[a].last_changed));
+    if (moves.length) {
+      html += `<div class="scroll"><div class="mut" style="margin-bottom:4px">Bewegung</div>${moves.slice(0, 5).map((i) => {
+        const area = this._area(i), name = area && this._hass.areas[area] ? this._hass.areas[area].name : S[i].attributes.friendly_name || i;
+        return `<div class="row" style="padding:3px 0"><span class="cut">${esc(name)}</span><span class="${S[i].state === 'on' ? 'warn' : 'mut'}">${S[i].state === 'on' ? 'Jetzt' : hhmm(new Date(S[i].last_changed))}</span></div>`;
+      }).join('')}</div>`;
+    }
+    this._put('alarm', html);
+  }
+
+  _renderLock(S) {
+    const id = this._pick('lock', 'lock');
+    const st = S[id];
+    this._lockId = id;
+    let html = '<h2>Haustür</h2>';
+    if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('lock', 'App öffnen')}</div>`;
+    else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('lock', 'App öffnen')}</div>`;
+    else {
+      const cls = st.state === 'locked' ? 'ok' : st.state === 'jammed' ? 'bad' : 'warn';
+      const busy = ['locking', 'unlocking', 'opening'].includes(st.state);
+      html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
+    }
+    const cam = this._link('camera', 'Kameras öffnen');
+    if (cam) html += `<div class="sec" style="margin-top:auto"><h2>Kameras</h2>${cam}</div>`;
+    this._put('lock', html);
+  }
+
+  _tick() {
+    if (!this._built || !this._hass) return;
+    const now = new Date();
+    const minute = `${dayKey(now)} ${hhmm(now)}`;
+    if (minute !== this._minute) {
+      const newDay = this._minute && !this._minute.startsWith(dayKey(now));
+      this._minute = minute;
+      this._renderHead(this._all || this._rooms());
+      if (newDay) { this._day = 0; this._loadEvents(); this._renderCal(); }
+      if (this._idle) this._renderIdle();
+    }
+    const alarm = this._hass.states[this._alarmId];
+    const loud = alarm && ['triggered', 'pending'].includes(alarm.state);
+    if (loud && this._idle) this._setIdle(false);
+    const min = Number(this._config.idle_minutes);
+    if (!this._idle && !loud && !this._edit && !this._menuOpen && !this._pinDo && this.$('wrap').classList.contains('full')
+      && window.innerWidth >= 1000 && min > 0 && Date.now() - this._last > min * 60000) this._setIdle(true);
+  }
+
+  _setIdle(on) {
+    this._idle = on;
+    this._last = Date.now();
+    if (on) { this._day = 0; this._renderCal(); this._renderIdle(); }
+    this.$('idle').classList.toggle('show', on);
+  }
+
+  _renderIdle() {
+    const S = this._hass.states, now = new Date();
+    const w = S[this._pick('weather', 'weather')];
+    const next = (this._events || []).find((e) => !e.all && e.start > now);
+    const foot = [];
+    if (next) foot.push([`${dayKey(next.start) === dayKey(now) ? 'Heute' : next.start.toLocaleDateString('de-DE', { weekday: 'long' })}, ${hhmm(next.start)}`, next.title]);
+    if (S[this._lockId]) foot.push(['Haustür', LOCK[S[this._lockId].state] || 'Nicht erreichbar']);
+    if (S[this._alarmId]) foot.push(['Alarmanlage', ALARM[S[this._alarmId].state] || 'Nicht erreichbar']);
+    this._put('idle', `<div class="row"><span>${now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span>${w && !dead(w) ? `${num(w.attributes.temperature ?? 0, 0)} °C, ${esc(WEATHER[w.state] || w.state)}` : ''}</span></div>
+      <div class="big">${hhmm(now)}</div><div class="foot">${foot.map((f) => `<div><small>${esc(f[0])}</small>${esc(f[1])}</div>`).join('')}</div>`);
+  }
+
+  /* ---------- Daten laden ---------- */
+
+  async _loadEvents() {
+    if (!this._hass) return;
+    const cals = this._config.calendars || this._ids('calendar');
+    if (!cals.length) return;
+    const from = new Date(); from.setHours(0, 0, 0, 0);
+    const to = new Date(from); to.setDate(to.getDate() + 5);
+    const q = `?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`;
+    const parse = (v) => (v.dateTime ? new Date(v.dateTime) : new Date(`${v.date}T00:00:00`));
+    const parts = await Promise.allSettled(cals.map(async (id, i) => {
+      const st = this._hass.states[id];
+      const res = await this._hass.callApi('GET', `calendars/${id}${q}`);
+      return res.map((e) => ({ start: parse(e.start), end: parse(e.end), all: !e.start.dateTime, title: e.summary, cal: (st && st.attributes.friendly_name) || id, color: COLORS[i % COLORS.length] }));
+    }));
+    const good = parts.filter((p) => p.status === 'fulfilled');
+    this._calError = !good.length;
+    if (good.length) this._events = good.flatMap((p) => p.value).sort((a, b) => (b.all - a.all) || a.start - b.start);
+    this._calKey = cals.join();
+    this._renderCal();
+  }
+
+  async _subscribeTodo(force) {
+    const id = this._pick('todo', 'todo');
+    if (!id || (!force && id === this._todoId)) return;
+    this._dropTodo();
+    this._todoId = id;
+    const token = (this._todoToken = {});
+    try {
+      const un = await this._hass.connection.subscribeMessage((m) => { if (token === this._todoToken) { this._todos = m.items; this._renderTodo(); } }, { type: 'todo/item/subscribe', entity_id: id });
+      if (token === this._todoToken) this._unTodo = un; else un();
+    } catch (e) { this._toast('Aufgaben konnten nicht geladen werden.'); }
+  }
+
+  _dropTodo() {
+    this._todoToken = null;
+    if (this._unTodo) { this._unTodo(); this._unTodo = null; }
+  }
+
+  /* ---------- Bedienung ---------- */
+
+  async _call(domain, service, data) {
+    try { await this._hass.callService(domain, service, data); return true; } catch (e) {
+      this._toast('Das hat nicht geklappt. Bitte noch einmal versuchen.');
+      return false;
+    }
+  }
+
+  _toast(text) {
+    const t = this.$('toast');
+    t.textContent = text; t.classList.add('show');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+  }
+
+  _setLevel(v) {
+    const r = (this._shown || []).find((x) => x.id === this._sel);
+    if (!r) return;
+    if (v === 0) this._call('light', 'turn_off', { entity_id: r.targets });
+    else this._call('light', 'turn_on', { entity_id: r.targets, brightness_pct: v });
+  }
+
+  _withCode(entity_id) {
+    const st = this._hass.states[entity_id];
+    return st && st.attributes.code_format && this._config.device_code
+      ? { entity_id, code: String(this._config.device_code) } : { entity_id };
+  }
+
+  async _addTodo() {
+    const input = this.$('addtext');
+    const text = input.value.trim();
+    if (!text) return;
+    if (await this._call('todo', 'add_item', { entity_id: this._todoId, item: text })) input.value = '';
+  }
+
+  _click(ev) {
+    if (ev.composedPath().some((n) => n.id === 'idle')) { this._setIdle(false); return; }
+    const b = ev.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!b) return;
+    const v = b.dataset.v;
+    switch (b.dataset.a) {
+      case 'day': this._day = Number(v); this._renderCal(); break;
+      case 'floor': this._floor = v || null; this._sel = undefined; this._render(); break;
+      case 'room': {
+        const r = this._shown.find((x) => x.id === v);
+        this._sel = v; this._render();
+        if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets });
+        break;
+      }
+      case 'scene': this._call('scene', 'turn_on', { entity_id: v }); break;
+      case 'alloff': {
+        const ids = this._all.filter((r) => r.on).flatMap((r) => r.targets);
+        if (ids.length) this._call('light', 'turn_off', { entity_id: ids });
+        break;
+      }
+      case 'idle': this._setIdle(true); break;
+      case 'menu': this._menuOpen = true; this._layout(); this._toast('Neu laden bringt das Vollbild zurück.'); break;
+      case 'todo': {
+        const t = this._todos.find((x) => x.uid === v);
+        if (t) this._call('todo', 'update_item', { entity_id: this._todoId, item: t.uid, status: t.status === 'completed' ? 'needs_action' : 'completed' });
+        break;
+      }
+      case 'arm': this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
+      case 'lock': this._call('lock', 'lock', { entity_id: this._lockId }); break;
+      case 'disarm': this._ask('Alarm unscharf schalten', this._alarmId, 'alarm_control_panel', 'alarm_disarm'); break;
+      case 'unlock': this._ask('Haustür aufschließen', this._lockId, 'lock', 'unlock'); break;
+      case 'key': this._key(v); break;
+      default:
+    }
+  }
+
+  /* PIN: schützt vor versehentlichem Tippen und Kinderhänden. Ersetzt keine Benutzerrechte. */
+  _ask(title, entity_id, domain, service) {
+    if (!this._config.pin) { this._toast('Erst eine PIN in der Karte festlegen (Zeile pin).'); return; }
+    this._pinDo = { title, entity_id, domain, service };
+    this._pinText = '';
+    this._renderPin();
+    this.$('pin').classList.add('show');
+    clearTimeout(this._pinTimer);
+    this._pinTimer = setTimeout(() => this._closePin(), 30000);
+  }
+
+  _closePin() { this._pinDo = null; this._pinText = ''; this.$('pin').classList.remove('show'); }
+
+  _renderPin(msg) {
+    this._put('pin', `<div class="box"><b style="font-weight:600">${esc(msg || this._pinDo.title)}</b><div class="dots" aria-label="${this._pinText.length} Ziffern">${'•'.repeat(this._pinText.length)}</div>
+      <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-a="key" data-v="${n}">${n}</button>`).join('')}<button class="w" data-a="key" data-v="x">Abbrechen</button><button data-a="key" data-v="0">0</button><button class="w" data-a="key" data-v="c">Löschen</button></div></div>`);
+  }
+
+  _key(k) {
+    if (!this._pinDo) return;
+    if (k === 'x') { this._closePin(); return; }
+    if (this._lockedUntil > Date.now()) { this._renderPin('Kurz gesperrt. Bitte eine Minute warten.'); return; }
+    if (k === 'c') this._pinText = ''; else this._pinText += k;
+    const pin = String(this._config.pin);
+    if (this._pinText.length < pin.length) { this._renderPin(); return; }
+    if (this._pinText === pin) {
+      const d = this._pinDo;
+      this._tries = 0;
+      this._closePin();
+      this._call(d.domain, d.service, this._withCode(d.entity_id));
+      return;
+    }
+    this._pinText = '';
+    this._tries += 1;
+    if (this._tries >= 5) { this._tries = 0; this._lockedUntil = Date.now() + 60000; }
+    this._renderPin('Falsche PIN');
+  }
+}
+
+if (!customElements.get('wandpanel-card')) customElements.define('wandpanel-card', WandpanelCard);
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === 'wandpanel-card')) window.customCards.push({ type: 'wandpanel-card', name: 'Wandpanel', description: 'Dashboard für das iPad an der Wand' });
+console.info(`Wandpanel ${VERSION}`);
