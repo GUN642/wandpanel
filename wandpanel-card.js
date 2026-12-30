@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.5
+ * Wandpanel für Home Assistant. Version 1.6
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.5';
+const VERSION = '1.6';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -110,9 +110,17 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;background:var(--tx);color:#0b1217;padding:12px 20px;font-weight:600;display:none;max-width:90vw}
 .toast.show{display:block}
 .alarm .root{background-image:none;background-color:#3a0808}
+.leak{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:#c21f1f;color:#fff;text-align:center;font-family:'Chakra Petch',-apple-system,sans-serif;font-size:clamp(20px,3vw,32px);font-weight:600}
+.leak.show{display:flex}
+.leak b{font-size:clamp(56px,13vw,150px);line-height:.95;font-weight:600}
+.leak button{background:#fff;color:#7d0f0f;font-size:22px;font-weight:600;padding:14px 32px;margin-top:16px}
+.leak.small{inset:0 0 auto 0;flex-direction:row;gap:12px;padding:10px 16px;font-size:20px}
+.leak.small b{font-size:22px}
+.leak.small button{display:none}
 @media (min-width:1000px) and (min-height:600px){
 .full .root{position:fixed;inset:0;z-index:20;overflow:hidden;grid-template-rows:64px minmax(0,1fr) 60px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
 .full .menu{display:flex}
+.full .leak.small{inset:16px auto auto 50%;transform:translateX(-50%);height:60px;padding:0 24px;max-width:38vw}
 .root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
 .full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
 .full .right{grid-template-rows:auto minmax(0,1fr) auto}
@@ -213,6 +221,7 @@ class WandpanelCard extends HTMLElement {
       </div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
+      <div class="leak" id="leak" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
     this.$('addform').addEventListener('submit', (e) => { e.preventDefault(); this._addTodo(); });
@@ -416,6 +425,7 @@ class WandpanelCard extends HTMLElement {
     this._renderCal();
     this._renderTodo();
     this._renderEnergy(S);
+    this._renderLeak(S);
     this._renderAlarm(S);
     this._renderLock(S);
     this._tick();
@@ -481,6 +491,25 @@ class WandpanelCard extends HTMLElement {
       ? `<a class="link" href="${esc(url)}" target="_blank" rel="noreferrer">${esc(label)}</a>` : '';
   }
 
+  _place(id) {
+    const area = this._area(id), a = area && (this._hass.areas || {})[area];
+    return a ? a.name : this._hass.states[id].attributes.friendly_name || id;
+  }
+
+  _leaks() { return this._ids('binary_sensor').filter((i) => this._hass.states[i].attributes.device_class === 'moisture'); }
+
+  /* Wassermelder: füllt den Schirm, bis jemand "Verstanden" tippt. Danach bleibt ein Balken, bis es trocken ist. */
+  _renderLeak(S) {
+    const wet = this._leaks().filter((i) => S[i].state === 'on');
+    this._wet = wet.length > 0;
+    this._seen = (this._seen || []).filter((i) => wet.includes(i));
+    if (this._wet && this._idle) this._setIdle(false);
+    const el = this.$('leak');
+    el.classList.toggle('show', this._wet);
+    el.classList.toggle('small', wet.every((i) => this._seen.includes(i)));
+    if (this._wet) this._put('leak', `<b>Wasser</b><span>${esc(wet.map((i) => this._place(i)).join(', '))}</span><button data-a="leakok">Verstanden</button>`);
+  }
+
   _renderAlarm(S) {
     const id = this._pick('alarm', 'alarm_control_panel');
     const st = S[id];
@@ -497,11 +526,18 @@ class WandpanelCard extends HTMLElement {
         html += `<div class="btns">${[[1, 'home', 'Zuhause'], [4, 'night', 'Nacht'], [2, 'away', 'Weg']].filter((x) => f & x[0]).map((x) => `<button data-a="arm" data-v="${x[1]}">${x[2]}</button>`).join('')}</div>`;
       } else html += '<div class="btns"><button data-a="disarm">Unscharf schalten</button></div>';
     }
+    const leaks = this._leaks();
+    if (leaks.length) {
+      html += `<div style="margin-top:8px">${leaks.map((i) => {
+        const st2 = S[i], [c, t] = dead(st2) ? ['bad', 'Keine Verbindung'] : st2.state === 'on' ? ['bad', 'NASS'] : ['mut', 'Trocken'];
+        return `<div class="row" style="padding:3px 0"><span class="cut">${esc(this._place(i))}</span><span class="${c}">${t}</span></div>`;
+      }).join('')}</div>`;
+    }
     const moves = this._ids('binary_sensor').filter((i) => ['motion', 'occupancy', 'presence'].includes(S[i].attributes.device_class) && !dead(S[i]))
       .sort((a, b) => (S[b].state === 'on') - (S[a].state === 'on') || new Date(S[b].last_changed) - new Date(S[a].last_changed));
     if (moves.length) {
       html += `<div class="scroll"><div class="mut" style="margin-bottom:4px">Bewegung</div>${moves.slice(0, 5).map((i) => {
-        const area = this._area(i), name = area && this._hass.areas[area] ? this._hass.areas[area].name : S[i].attributes.friendly_name || i;
+        const name = this._place(i);
         return `<div class="row" style="padding:3px 0"><span class="cut">${esc(name)}</span><span class="${S[i].state === 'on' ? 'warn' : 'mut'}">${S[i].state === 'on' ? 'Jetzt' : hhmm(new Date(S[i].last_changed))}</span></div>`;
       }).join('')}</div>`;
     }
@@ -542,7 +578,7 @@ class WandpanelCard extends HTMLElement {
     const loud = alarm && ['triggered', 'pending'].includes(alarm.state);
     if (loud && this._idle) this._setIdle(false);
     const min = Number(this._config.idle_minutes);
-    if (!this._idle && !loud && !this._edit && !this._menuOpen && !this._pinDo && this.$('wrap').classList.contains('full')
+    if (!this._idle && !loud && !this._wet && !this._edit && !this._menuOpen && !this._pinDo && this.$('wrap').classList.contains('full')
       && window.innerWidth >= 1000 && min > 0 && Date.now() - this._last > min * 60000) this._setIdle(true);
   }
 
@@ -686,7 +722,9 @@ class WandpanelCard extends HTMLElement {
         if (t) this._call('todo', 'update_item', { entity_id: this._todoId, item: t.uid, status: t.status === 'completed' ? 'needs_action' : 'completed' });
         break;
       }
-      case 'arm': this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
+      case 'leakok': this._seen = this._leaks().filter((i) => this._hass.states[i].state === 'on'); this._renderLeak(this._hass.states); break;
+      case 'arm': if (!this._config.pin) { this._toast('Erst eine PIN in der Karte festlegen (Zeile pin). Sonst lässt sich der Alarm hier nicht ausschalten.'); break; }
+        this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
       case 'lock': if (!this._config.lock_view) this._call('lock', 'lock', { entity_id: this._lockId }); break;
       case 'disarm': this._ask('Alarm unscharf schalten', this._alarmId, 'alarm_control_panel', 'alarm_disarm'); break;
       case 'unlock': if (!this._config.lock_view) this._ask('Haustür aufschließen', this._lockId, 'lock', 'unlock'); break;
