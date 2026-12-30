@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.9
+ * Wandpanel für Home Assistant. Version 1.10
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.9';
+const VERSION = '1.10';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -446,15 +446,15 @@ class WandpanelCard extends HTMLElement {
       ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}`);
   }
 
-  /* Auto und Wallbox: Werte aus SENEC (Wallbox) und Volkswagen Connect (Auto, nur lesend). */
+  /* Auto und Wallbox: Werte aus SENEC (Wallbox) und VW Group EU Data Act oder Volkswagen Connect (Auto, nur lesend). */
   _car() {
     const reg = this._hass.entities || {}, S = this._hass.states, c = this._config.car || {};
     const find = (test) => Object.keys(reg).find((id) => S[id] && test(id, reg[id]));
     const wb = (key) => find((id, e) => e.platform === 'senec' && id.endsWith(`_wallbox_${c.wallbox || 1}_${key}`));
-    const vw = (key) => find((id, e) => e.platform === 'volkswagen_connect' && e.translation_key === key);
+    const vw = (eu, web) => find((id, e) => e.platform === 'vwg_eu_data_act' && e.translation_key === eu) || find((id, e) => e.platform === 'volkswagen_connect' && e.translation_key === web);
     const ids = {
       mode: c.mode || wb('mode'), power: c.power || wb('power'), plugged: wb('ev_connected'), state: wb('state'), locked: wb('prohibit_usage'), smart: wb('smart_charge_active'),
-      soc: c.soc || vw('soc'), range: c.range || vw('electric_range'), left: vw('charge_time_remaining'), seen: vw('last_report'),
+      soc: c.soc || vw('battery_level', 'soc'), range: c.range || vw('range', 'electric_range'), left: vw('charging_time_remaining', 'charge_time_remaining'), seen: vw('last_seen', 'last_report'),
     };
     return ids.mode || ids.state || ids.soc ? ids : null;
   }
