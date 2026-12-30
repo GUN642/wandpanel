@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.3
+ * Wandpanel für Home Assistant. Version 1.4
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.3';
+const VERSION = '1.4';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -316,9 +316,18 @@ class WandpanelCard extends HTMLElement {
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 
+  /* Zeile lock_plugs: diese Steckdosen zeigt das Panel nur an. */
+  _fixed(p) { return (this._config.lock_plugs || []).some((x) => x === p.id || x === p.name); }
+
   _plugTiles(plugs) {
     return plugs.map((p) => {
       const on = p.st.state === 'on';
+      if (this._fixed(p)) {
+        return `<div class="room fixed ${on ? 'lit' : ''}" style="--gl:50px;--gp:25%">
+        <span class="row" style="align-items:flex-start"><span class="n">${esc(p.name)}</span>${PLUG}</span>
+        <span class="mut">Nur Anzeige</span>
+        <span class="row" style="align-items:baseline"><span class="t">${on && p.watt !== null ? `${num(p.watt, 0)} W` : ''}</span><span>${dead(p.st) ? 'Nicht erreichbar' : on ? 'An' : 'Aus'}</span></span></div>`;
+      }
       return `<button class="room ${on ? 'lit' : ''}" data-a="plug" data-v="${esc(p.id)}" aria-pressed="${on}" style="--gl:50px;--gp:25%">
       <span class="row" style="align-items:flex-start"><span class="n">${esc(p.name)}</span>${PLUG}</span>
       <span class="row" style="align-items:baseline"><span class="t">${on && p.watt !== null ? `${num(p.watt, 0)} W` : ''}</span><span>${dead(p.st) ? 'Nicht erreichbar' : on ? 'An' : 'Aus'}</span></span></button>`;
@@ -658,7 +667,8 @@ class WandpanelCard extends HTMLElement {
       case 'plugs': this._plugView = true; this._render(); break;
       case 'plug': {
         const st = this._hass.states[v];
-        if (!dead(st)) this._call('switch', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: v });
+        const plug = this._plugs().find((x) => x.id === v);
+        if (plug && !this._fixed(plug) && !dead(st)) this._call('switch', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: v });
         break;
       }
       case 'scene': this._call('scene', 'turn_on', { entity_id: v }); break;
