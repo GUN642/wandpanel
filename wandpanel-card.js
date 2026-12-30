@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.7
+ * Wandpanel für Home Assistant. Version 1.8
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.7';
+const VERSION = '1.8';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -26,7 +26,12 @@ const LOCK = {
   locked: 'Abgeschlossen', unlocked: 'Aufgeschlossen', locking: 'Schließt ab', unlocking: 'Schließt auf',
   open: 'Tür offen', opening: 'Öffnet', jammed: 'Klemmt',
 };
-const COLORS = ['#5fe3ea', '#ff8a4c', '#c9b6ff', '#7dff9b', '#ff9bc4', '#8fb8ff'];
+/* Kalenderfarben nach Name. Eigene Werte: calendar_colors: { Name: '#rrggbb' }. Der Rest bekommt COLORS der Reihe nach. */
+const CAL_COLORS = [
+  [/urlaub/i, '#ff5d5d'], [/ferien|feiertag/i, '#a9d0ff'], [/famil/i, '#4f9bff'],
+  [/dienst.*intern/i, '#5fdc86'], [/dienst.*extern/i, '#f4e04d'], [/^haus\b/i, '#a7b4ba'],
+];
+const COLORS = ['#5fe3ea', '#ff8a4c', '#c9b6ff', '#ff9bc4'];
 
 const CSS = `
 :host{display:block;--acc:#f4e04d;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--red:#ff5d5d}
@@ -681,13 +686,22 @@ class WandpanelCard extends HTMLElement {
 
   /* ---------- Daten laden ---------- */
 
+  _calName(id) { return (this._hass.states[id] || { attributes: {} }).attributes.friendly_name || id; }
+
+  _calColor(id, i) {
+    const own = this._config.calendar_colors || {}, name = this._calName(id), hex = own[name] || own[id];
+    if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+    const hit = CAL_COLORS.find(([re]) => re.test(name));
+    return hit ? hit[1] : COLORS[i % COLORS.length];
+  }
+
   async _fetchEvents(cals, from, to) {
     const q = `?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`;
     const parse = (v) => (v.dateTime ? new Date(v.dateTime) : new Date(`${v.date}T00:00:00`));
-    const name = (id) => (this._hass.states[id] || { attributes: {} }).attributes.friendly_name || id;
+    const name = (id) => this._calName(id);
     const parts = await Promise.allSettled(cals.map(async (id, i) => {
       const res = await this._hass.callApi('GET', `calendars/${id}${q}`);
-      return res.map((e) => ({ start: parse(e.start), end: parse(e.end), all: !e.start.dateTime, title: e.summary || 'Ohne Titel', cal: name(id), color: COLORS[i % COLORS.length] }));
+      return res.map((e) => ({ start: parse(e.start), end: parse(e.end), all: !e.start.dateTime, title: (e.summary || 'Ohne Titel').replace(/ \d{4} Baden-Württemberg$/, ''), cal: name(id), color: this._calColor(id, i) }));
     }));
     return {
       events: parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value).sort((a, b) => (b.all - a.all) || a.start - b.start),
@@ -736,7 +750,7 @@ class WandpanelCard extends HTMLElement {
     const m = this._month, got = (this._cache || {})[dayKey(m)], { from, weeks } = this._span();
     const cals = this._config.calendars || this._ids('calendar');
     this._put('mhead', `<h2>${m.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><button data-a="mstep" data-v="-1" aria-label="Voriger Monat">‹</button><button data-a="mnow">Heute</button><button data-a="mstep" data-v="1" aria-label="Nächster Monat">›</button><button data-a="mclose">Schließen</button>`);
-    this._put('mlegend', cals.map((id, i) => `<span><i style="background:${COLORS[i % COLORS.length]}"></i>${esc((this._hass.states[id] || { attributes: {} }).attributes.friendly_name || id)}</span>`).join('')
+    this._put('mlegend', cals.map((id, i) => `<span><i style="background:${this._calColor(id, i)}"></i>${esc(this._calName(id))}</span>`).join('')
       + (!got ? '<span>Termine werden geladen.</span>' : got.failed.length ? `<span class="bad">Nicht erreichbar: ${esc(got.failed.join(', '))}</span>` : ''));
     const today = dayKey(new Date()), room = this.$('mgrid').clientHeight / weeks - 4;
     const lanes = Math.max(1, Math.floor((room - 28) / 22));
