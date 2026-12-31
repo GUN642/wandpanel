@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.18
+ * Wandpanel für Home Assistant. Version 1.18.1
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.18';
+const VERSION = '1.18.1';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -1166,7 +1166,7 @@ class WandpanelCard extends HTMLElement {
 
   /* Browser erlauben Ton erst nach einer Berührung. Deshalb wird der Gong beim ersten Tippen stumm angespielt. */
   _wakeSound() {
-    if (this._soundOk || !this._config.gong || !this._bell()) return;
+    if (this._soundOk || this._config.gong === false || !this._bell()) return;
     this._soundOk = true;
     const a = this._gongEl();
     a.muted = true;
@@ -1178,8 +1178,14 @@ class WandpanelCard extends HTMLElement {
     return this._gongAudio;
   }
 
+  /* Die Automation, die beim Klingeln den Gong auf dem Echo spielt. */
+  _echoGong() {
+    const S = this._hass.states, want = String(this._config.gong_automation || 'Türklingel auf dem Echo').toLowerCase();
+    return Object.keys(S).find((id) => id.startsWith('automation.') && !dead(S[id]) && String(S[id].attributes.friendly_name || '').toLowerCase().startsWith(want)) || null;
+  }
+
   _gong() {
-    if (!this._config.gong) return;
+    if (this._config.gong === false) return;
     const a = this._gongEl();
     a.muted = false; a.currentTime = 0; a.volume = 1;
     a.play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
@@ -1192,7 +1198,7 @@ class WandpanelCard extends HTMLElement {
     this._bellOn = { ring: ring ? new Date() : null, until: Date.now() + (ring ? 120000 : 60000), cam: b.cam };
     this._last = Date.now();
     if (ring) this._gong();
-    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>${ring || !this._config.gong ? '' : '<button data-a="gong">Gong testen</button>'}`);
+    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>${ring ? '' : '<button data-a="gong">Gong testen</button>'}`);
     this.$('bellpic').innerHTML = `<span>${b.cam ? 'Bild wird geladen' : 'Kein Kamerabild vorhanden'}</span>`;
     this.$('bell').classList.add('show');
     this._bellPic();
@@ -1835,7 +1841,7 @@ class WandpanelCard extends HTMLElement {
         if (!this._camOpen) this._openCams();
         this._startLive(v); break;
       case 'belloff': this._closeBell(); break;
-      case 'gong': this._gong(); break;
+      case 'gong': this._gong(); if (this._echoGong()) this._call('automation', 'trigger', { entity_id: this._echoGong(), skip_condition: true }).then((ok) => { if (ok) this._toast('Gong am Panel und auf dem Echo'); }); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
       case 'mday': this._showDay(v); break;
