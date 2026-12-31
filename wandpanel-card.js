@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.14.1
+ * Wandpanel für Home Assistant. Version 1.14.2
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.14.1';
+const VERSION = '1.14.2';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -899,7 +899,7 @@ class WandpanelCard extends HTMLElement {
     const [st, past] = await Promise.allSettled([this._stats([c.solar, c.house], from, 'hour'), this._json(this._meteo('past_days=14&forecast_days=1&hourly=global_tilted_irradiance'))]);
     if (st.status !== 'fulfilled') return;
     const made = new Map((st.value[c.solar] || []).map((x) => [Number(new Date(x.start)), x.mean]));
-    const kwp = Number(this._config.solar_kwp) || 10;
+    const kwp = Number(this._config.solar_kwp) || 9.6;
     this._factor = { k: kwp * 0.85, own: false, kwp };
     if (past.status === 'fulfilled' && past.value.hourly) {
       let e = 0, sun = 0;
@@ -987,7 +987,7 @@ class WandpanelCard extends HTMLElement {
       <path class="s1a" d="${area(sp, B)}"/>${fc.length > 1 ? `<path class="s1 fc" d="${line(fc.map((x) => [X(x[0]), Y(x[1])]))}"/>` : ''}<path class="s2" d="${line(hp)}"/><path class="s1" d="${line(sp)}"/>
       <g transform="translate(0 ${H + 4})"><path class="grid" d="M${L} 12H${W - R}M${L} 86H${W - R}"/><text x="${L - 6}" y="16" text-anchor="end">100</text><text x="${L - 6}" y="90" text-anchor="end">0</text><text class="strong" x="${L + 6}" y="30">Speicher in %</text><path class="s3a" d="${area(bp, 86)}"/><path class="s3" d="${line(bp)}"/></g>
       <path class="xh" d="M0 12V${H + 90}"/></svg>
-      ${f.length ? `<div class="mut small">Prognose ist eine Schätzung aus der Sonnenstrahlung von ICON-D2. ${this._factor.own ? 'Sie ist an deinen bisherigen Erträgen geeicht.' : `Bis genug Messwerte da sind, rechnet sie mit angenommenen ${num(this._factor.kwp, 0)} kWp.`}</div>` : ''}`);
+      ${f.length ? `<div class="mut small">Prognose ist eine Schätzung aus der Sonnenstrahlung von ICON-D2. ${this._factor.own ? 'Sie ist an deinen bisherigen Erträgen geeicht.' : `Bis genug Messwerte da sind, rechnet sie mit ${num(this._factor.kwp, 1)} kWp.`}</div>` : ''}`);
   }
 
   /* ---------- Gute Nacht ---------- */
