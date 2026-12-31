@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.15.1
+ * Wandpanel für Home Assistant. Version 1.16
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.15.1';
+const VERSION = '1.16';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -135,8 +135,23 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .pv{font-size:34px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
 .carrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .carrow b{display:block;font-size:26px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
-.car .i{justify-content:space-between}
-.car .btns button{min-height:56px;font-size:17px}
+.car .btns{grid-auto-flow:row;grid-template-columns:1.45fr 1fr 1fr}
+.car .btns.b2{grid-template-columns:1fr 1fr}
+.car .btns.b4{grid-template-columns:1fr 1fr}
+.car .btns button{font-size:14px;padding:0 2px}
+.right .i{gap:7px;padding:11px 16px;justify-content:space-between}
+.three{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px}
+.three b{display:block;font-size:20px;line-height:1.25;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;font-family:var(--num),var(--font),sans-serif}
+.three span{font-size:14px}
+.camp .i{padding:8px}
+.cpan{flex:1;min-height:250px;display:grid;gap:8px;grid-template-rows:repeat(2,minmax(0,1fr))}
+.cpan.one{grid-template-rows:minmax(0,1fr)}
+.ctile{position:relative;overflow:hidden;padding:0;min-width:0;min-height:0;background:#000;color:#cfd8dc;font-size:14px;border-radius:var(--rb)}
+.ctile.tall{grid-row:1/-1}
+.ctile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ctile .no{padding:0 6px 18px;display:block}
+.ctile .lab{position:absolute;left:0;right:0;bottom:0;padding:18px 9px 6px;display:flex;justify-content:space-between;gap:6px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.8));text-align:left;line-height:1.2}
+.ctile .lab b{font-weight:600;font-size:15px}
 .car .btns button:disabled{opacity:.5}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .two b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -155,7 +170,7 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .idle .big{font-size:31vw;line-height:.85;font-weight:600;letter-spacing:-.03em;color:var(--iacc);font-family:var(--num),var(--font),sans-serif;font-variant-numeric:tabular-nums}
 .idle .foot{display:flex;flex-wrap:wrap;gap:2vw 6vw}
 .idle small{display:block;color:var(--imut);font-size:.75em}
-.pin{background:rgba(0,0,0,.8);align-items:center;justify-content:center;font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;color:var(--tx);font-size:18px}
+.pin{z-index:36;background:rgba(0,0,0,.8);align-items:center;justify-content:center;font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;color:var(--tx);font-size:18px}
 .box{border-radius:var(--rad);background:var(--pan);border:1px solid var(--line);padding:24px;width:320px;text-align:center}
 .dots{height:44px;font-size:34px;letter-spacing:10px;color:var(--acc);line-height:44px}
 .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -296,7 +311,7 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 @media (max-width:600px){.tiles{grid-template-columns:1fr 1fr}.tiles b{font-size:26px}.wrap{flex-wrap:wrap}.read{text-align:left}#wxhours .row{flex-direction:column;align-items:flex-start;gap:2px}#wxhours .read,#sobody .read{min-height:44px}.hide-s{display:none}.wxb{padding:2px 10px}}
 /* Punktmatrix */
 :host([data-design="matrix"]) .root{background-image:radial-gradient(#1f1f1f 1px,transparent 1.4px);background-size:14px 14px}
-:host([data-design="matrix"]) :is(.clock,.pv,.idle .big,.carrow b,.room .t,.two b,.facts b),.sw[data-v="matrix"] .c{font-weight:900}
+:host([data-design="matrix"]) :is(.clock,.pv,.idle .big,.three b,.room .t,.two b,.facts b),.sw[data-v="matrix"] .c{font-weight:900}
 :host([data-design="matrix"]) .clock{font-size:72px}
 :host([data-design="matrix"]) .room.lit,:host([data-design="matrix"]) .room.lit.sel{color:#000;background:#fff;box-shadow:none}
 :host([data-design="matrix"]) .room.lit .mut{color:#555}
@@ -308,7 +323,7 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 /* Sportwagen */
 :host([data-design="sport"]) .root{background-image:linear-gradient(180deg,#1b1d21,#0c0d0f 45%);background-size:100% 100%}
 :host([data-design="sport"]) .p{background:linear-gradient(180deg,#444a52,#22252a 40%)}
-:host([data-design="sport"]) :is(.clock,.pv,.idle .big,.carrow b,.room .t),.sw[data-v="sport"] .c{font-style:italic;font-weight:500}
+:host([data-design="sport"]) :is(.clock,.pv,.idle .big,.three b,.room .t),.sw[data-v="sport"] .c{font-style:italic;font-weight:500}
 :host([data-design="sport"]) .room.lit,:host([data-design="sport"]) .room.lit.sel{color:var(--tx);background:linear-gradient(var(--fill),var(--fill)) 0 100%/var(--lv,100%) 5px no-repeat,#30343b;box-shadow:none}
 :host([data-design="sport"]) .room.sel,:host([data-design="sport"]) .room.lit.sel{box-shadow:inset 0 0 0 1px #8b9097}
 :host([data-design="sport"]) .bar i{background:repeating-linear-gradient(90deg,var(--tx) 0 6px,transparent 6px 9px)}
@@ -337,12 +352,13 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
 .full .col.solo{grid-template-rows:minmax(0,1fr)}
 .evd{font-weight:600;color:var(--mut);margin:14px 0 8px}
-.full .right{grid-template-rows:auto minmax(0,1fr) auto}
+.full .right{grid-template-rows:repeat(4,auto);overflow-y:auto;scrollbar-width:none}
 .full .mid{min-height:0;display:flex;flex-direction:column;gap:12px}
 .full .mid.two-p .p:first-child{flex:0 1 auto}
 .full .mid.two-p .rooms{flex:0 1 auto;min-height:200px}
 .full .mid .p{flex:1 1 auto;min-height:0}
-.full .mid .car{flex:1 0 auto}
+.full .mid .camp{flex:1 1 0}
+.full .cpan{min-height:0}
 .rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
 .rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
 nav{grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -433,8 +449,8 @@ class WandpanelCard extends HTMLElement {
             <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
           <div class="mid"><section class="p"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
-            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section>${panel('car', 'car')}</div>
-          <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}</div>
+            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section>${panel('campanel', 'camp')}</div>
+          <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}${panel('car', 'car')}</div>
         </main>
         <nav id="nav" aria-label="Szenen"></nav>
       </div>
@@ -696,8 +712,7 @@ class WandpanelCard extends HTMLElement {
     const pc = dead(S[c.percent]) || isNaN(S[c.percent].state) ? null : Math.max(0, Math.min(100, Number(S[c.percent].state)));
     const hint = this._solarHint();
     const what = ch >= 50 ? `lädt ${kw(ch)}` : dis >= 50 ? `liefert ${kw(dis)}` : pc !== null && pc < 1 ? 'leer' : pc !== null && pc > 99 ? 'voll' : 'ruht';
-    this._put('energy', `<div class="row"><h2>Energie</h2><button data-a="solar" style="margin:-8px 0;padding:0 14px;font-weight:600;font-size:15px">Verlauf</button></div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:10px"><span class="pv ok">${kw(this._watt(c.solar))}</span><span class="mut">vom Dach</span></div>
-      <div class="two"><div><b>${kw(this._watt(c.house))}</b><span class="mut">Haus</span></div><div><b class="${grid !== null && grid <= -50 ? 'ok' : ''}">${kw(grid)}</b><span class="mut">${grid !== null && grid <= -50 ? 'Einspeisung' : 'aus dem Netz'}</span></div></div>
+    this._put('energy', `<div class="row"><h2>Energie</h2><button data-a="solar" style="margin:-8px 0;padding:0 14px;font-weight:600;font-size:15px">Verlauf</button></div><div class="three"><div><b class="ok">${kw(this._watt(c.solar))}</b><span class="mut">Dach</span></div><div><b>${kw(this._watt(c.house))}</b><span class="mut">Haus</span></div><div><b class="${grid !== null && grid <= -50 ? 'ok' : ''}">${kw(grid)}</b><span class="mut">${grid !== null && grid <= -50 ? 'ins Netz' : 'vom Netz'}</span></div></div>
       ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}${hint ? `<div class="small ${hint.now ? 'ok' : 'mut'}">${esc(hint.short)}</div>` : ''}`);
   }
 
@@ -1044,7 +1059,7 @@ class WandpanelCard extends HTMLElement {
     let html;
     if (n.step === 'check') {
       const ok = lock && lock.state === 'locked';
-      html = `<h2>${ok ? 'Haustür ist jetzt zu' : dead(lock) ? 'Haustür nicht erreichbar' : 'Haustür ist nicht abgeschlossen'}</h2>${door}${wins}<div class="mut">Licht und Alarm sind noch unverändert.</div><div class="btns"><button data-a="nightoff">Abbrechen</button><button class="on" data-a="nightgo">${ok ? 'Gute Nacht' : 'Trotzdem Gute Nacht'}</button></div>`;
+      html = `<h2>${ok ? 'Haustür ist jetzt zu' : dead(lock) ? 'Haustür nicht erreichbar' : 'Haustür ist nicht abgeschlossen'}</h2>${door}${wins}<div class="mut">Licht und Alarm sind noch unverändert.</div><div class="btns"><button data-a="nightoff">Abbrechen</button>${!ok && !dead(lock) && !this._config.lock_view ? '<button data-a="lock">Abschließen</button>' : ''}<button class="on" data-a="nightgo">${ok ? 'Gute Nacht' : 'Trotzdem Gute Nacht'}</button></div>`;
     } else {
       const late = Date.now() - n.at > 15000, lit = (this._all || []).filter((r) => r.on && !r.zone);
       const light = row(!lit.length ? true : late ? false : null, 'Licht', !lit.length ? 'Alles aus' : late ? `Noch an: ${lit.map((r) => r.name).join(', ')}` : 'Geht aus');
@@ -1057,6 +1072,36 @@ class WandpanelCard extends HTMLElement {
     }
     this._put('night', `<div class="box">${html}</div>`);
     return n.step === 'done' && rows.every((x) => x === true);
+  }
+
+  _canOpen() {
+    const st = this._hass.states[this._lockId];
+    return !this._config.lock_view && !dead(st) && !!((st.attributes.supported_features || 0) & 1);
+  }
+
+  /* ---------- Kamerafeld mit Vorschaubildern ---------- */
+
+  _renderCamPanel() {
+    const S = this._hass.states, bell = (this._bell() || {}).cam, list = this._cams().sort((a, b) => (b.id === bell) - (a.id === bell)), box = this.$('campanel').parentElement;
+    box.style.display = list.length ? '' : 'none';
+    box.parentElement.classList.toggle('two-p', !!list.length);
+    if (!list.length) return;
+    const tall = list[0].id === bell && list.length > 1, rest = list.length - (tall ? 1 : 0), cols = rest < 3 ? rest : Math.ceil(rest / 2);
+    this._put('campanel', `<div class="cpan ${rest < 3 ? 'one' : ''}" style="grid-template-columns:${tall ? 'minmax(0,.62fr) ' : ''}repeat(${cols},minmax(0,1fr))">${list.map((c, i) => `<button class="ctile ${tall && !i ? 'tall' : ''}" data-a="cam" data-v="${esc(c.id)}" aria-label="${esc(c.name)} öffnen"><span class="no"></span><img alt="" hidden><span class="lab"><b class="cut">${esc(c.name)}</b><span class="when"></span></span></button>`).join('')}</div>`);
+    const tiles = [...this.$('campanel').querySelectorAll('.ctile')];
+    for (const c of list) {
+      const el = tiles.find((x) => x.dataset.v === c.id), im = el.querySelector('img'), a = S[c.id].attributes, off = dead(S[c.id]), eufy = this._platform(c.id) === 'eufy_home_security', d = a.triggered_at && new Date(a.triggered_at);
+      const url = off || !a.entity_picture || (eufy && !a.image_source) ? '' : c.id === bell ? `${a.entity_picture}&v=${Math.floor(Date.now() / 60000)}` : `${a.entity_picture}${a.image_updated ? `&v=${encodeURIComponent(a.image_updated)}` : ''}`;
+      el.querySelector('.when').textContent = off ? 'offline' : d && !isNaN(d) ? (dayKey(d) === dayKey(new Date()) ? hhmm(d) : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })) : '';
+      if (!url) { im.hidden = true; im.dataset.url = ''; el.querySelector('.no').textContent = off ? 'Nicht erreichbar' : 'Noch kein Bild'; continue; }
+      if (im.dataset.url === url) continue;
+      /* Erst laden, dann tauschen. So flackert nichts. */
+      im.dataset.url = url;
+      const next = new Image();
+      next.onload = () => { if (im.dataset.url === url) { im.src = url; im.hidden = false; } };
+      next.onerror = () => { if (im.hidden) el.querySelector('.no').textContent = 'Bild nicht verfügbar'; };
+      next.src = url;
+    }
   }
 
   /* ---------- Türklingel ---------- */
@@ -1086,7 +1131,7 @@ class WandpanelCard extends HTMLElement {
     if (!this._bellOn) this._bellIdle = this._idle;
     this._bellOn = { ring: ring ? new Date() : null, until: Date.now() + (ring ? 120000 : 60000), cam: b.cam };
     this._last = Date.now();
-    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2><button class="on" data-a="belloff">Schließen</button>`);
+    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>`);
     this.$('bellpic').innerHTML = `<span>${b.cam ? 'Bild wird geladen' : 'Kein Kamerabild vorhanden'}</span>`;
     this.$('bell').classList.add('show');
     this._bellPic();
@@ -1151,7 +1196,6 @@ class WandpanelCard extends HTMLElement {
   _renderCar(S) {
     const c = this._config.car === false ? null : this._car();
     this.$('car').parentElement.style.display = c ? '' : 'none';
-    this.$('car').parentElement.parentElement.classList.toggle('two-p', !!c);
     if (!c) return;
     const val = (id) => (id && !dead(S[id]) ? S[id].state : null), yes = (v) => ['on', '1', '1.0', 'true', 'True'].includes(v);
     const n = (id) => { const v = val(id); return v === null || v === '' || isNaN(v) ? null : Number(v); };
@@ -1163,21 +1207,21 @@ class WandpanelCard extends HTMLElement {
     const plugged = yes(val(c.plugged));
     const status = bad ? text : c.state && !text ? 'Wallbox nicht erreichbar' : charging ? `Lädt mit ${num(watt / 1000, 1)} kW` : !c.plugged ? '' : !plugged ? 'Nicht angesteckt' : mode === 'locked' ? 'Angesteckt, gestoppt' : mode === 'optimized' ? 'Angesteckt, wartet auf Überschuss' : 'Angesteckt, lädt nicht';
     const soc = n(c.soc), range = n(c.range), left = n(c.left);
-    const cells = [];
-    if (c.soc) cells.push([soc === null ? 'k. A.' : `${num(soc, 0)} %`, 'Ladestand']);
-    if (range !== null) cells.push([`${num(range, 0)} km`, 'Reichweite']);
+    const extra = [];
+    if (range !== null) extra.push(`${num(range, 0)} km`);
     if (charging && left) {
       const u = S[c.left].attributes.unit_of_measurement, ms = left * ({ s: 1000, h: 3600000 }[u] || 60000);
-      cells.push([hhmm(new Date(new Date(S[c.left].last_updated).getTime() + ms)), 'Fertig etwa']);
-    } else if (watt !== null) cells.push([`${num(watt / 1000, 1)} kW`, 'Ladeleistung']);
+      extra.push(`fertig etwa ${hhmm(new Date(new Date(S[c.left].last_updated).getTime() + ms))}`);
+    }
     const names = { optimized: 'Überschuss', fast: 'Schnell', comfort: 'Komfort', locked: 'Stopp' };
-    if (!c.mode && real) cells.push([names[real] === 'Stopp' ? 'Gesperrt' : names[real], 'Modus']);
     const opts = c.mode ? ['optimized', 'fast', 'comfort', 'locked'].filter((o) => (S[c.mode].attributes.options || []).includes(o)) : [];
     const seen = val(c.seen), d = seen && new Date(seen);
-    this._put('car', `<div class="row"><h2>Auto</h2><span class="cut ${bad ? 'bad' : charging ? 'ok' : 'mut'}" style="font-weight:${bad || charging ? 600 : 400}">${esc(status)}</span></div>
-      <div class="carrow">${cells.slice(0, 3).map((x) => `<div><b>${esc(x[0])}</b><span class="mut">${x[1]}</span></div>`).join('')}</div>
-      ${soc === null ? '' : `<div><div class="bar"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></div>${d && !isNaN(d) ? `<div class="mut" style="font-size:14px;margin-top:4px">Stand ${dayKey(d) === dayKey(new Date()) ? '' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ' '}${hhmm(d)} Uhr</div>` : ''}</div>`}
-      ${opts.length ? `<div class="btns">${opts.map((o) => `<button data-a="charge" data-v="${o}" class="${o === mode ? 'on' : ''}" aria-pressed="${o === mode}" ${this._want || real === null ? 'disabled' : ''}>${names[o]}</button>`).join('')}</div>` : ''}`);
+    const old = d && !isNaN(d) && Date.now() - d > 864e5;
+    if (old) extra.push(`Stand ${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}`);
+    this._put('car', `<div class="row"><h2>Auto</h2>${c.soc ? `<b style="font-size:20px;font-weight:600">${soc === null ? 'k. A.' : `${num(soc, 0)} %`}</b>` : ''}</div>
+      ${soc === null ? '' : `<div class="bar"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></div>`}
+      ${status || extra.length ? `<div class="small ${bad ? 'bad' : charging ? 'ok' : 'mut'}">${esc([status, ...extra].filter(Boolean).join(', '))}</div>` : ''}
+      ${opts.length ? `<div class="btns b${opts.length}">${opts.map((o) => `<button data-a="charge" data-v="${o}" class="${o === mode ? 'on' : ''}" aria-pressed="${o === mode}" ${this._want || real === null ? 'disabled' : ''}>${names[o]}</button>`).join('')}</div>` : ''}`);
   }
 
   async _charge(v) {
@@ -1263,6 +1307,7 @@ class WandpanelCard extends HTMLElement {
     this._renderTodo();
     this._renderEnergy(S);
     this._renderCams();
+    this._renderCamPanel();
     this._renderCar(S);
     this._renderLeak(S);
     this._renderAlarm(S);
@@ -1366,7 +1411,8 @@ class WandpanelCard extends HTMLElement {
     const st = S[id];
     this._alarmId = id;
     this.$('wrap').classList.toggle('alarm', !!st && st.state === 'triggered');
-    let html = '<h2>Alarmanlage</h2>';
+    const water = this._leaks(), wet = water.some((i) => S[i].state === 'on'), lost = water.some((i) => dead(S[i]));
+    let html = `<div class="row"><h2>Alarmanlage</h2>${water.length ? `<span class="small ${wet ? 'bad' : lost ? 'warn' : 'mut'}">${wet ? 'Wasser: NASS' : lost ? 'Wassermelder weg' : 'Wasser trocken'}</span>` : ''}</div>`;
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('alarm', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('alarm', 'App öffnen')}</div>`;
     else {
@@ -1377,23 +1423,7 @@ class WandpanelCard extends HTMLElement {
         html += `<div class="btns">${[[1, 'home', 'Zuhause'], [4, 'night', 'Nacht'], [2, 'away', 'Weg']].filter((x) => f & x[0]).map((x) => `<button data-a="arm" data-v="${x[1]}">${x[2]}</button>`).join('')}</div>`;
       } else html += '<div class="btns"><button data-a="disarm">Unscharf schalten</button></div>';
     }
-    let lists = '';
-    const leaks = this._leaks();
-    if (leaks.length) {
-      lists += `<div>${leaks.map((i) => {
-        const st2 = S[i], [c, t] = dead(st2) ? ['bad', 'Keine Verbindung'] : st2.state === 'on' ? ['bad', 'NASS'] : ['mut', 'Trocken'];
-        return `<div class="row" style="padding:3px 0"><span class="cut">${esc(this._place(i))}</span><span class="${c}">${t}</span></div>`;
-      }).join('')}</div>`;
-    }
-    const moves = this._ids('binary_sensor').filter((i) => ['motion', 'occupancy', 'presence'].includes(S[i].attributes.device_class) && !dead(S[i]))
-      .sort((a, b) => (S[b].state === 'on') - (S[a].state === 'on') || new Date(S[b].last_changed) - new Date(S[a].last_changed));
-    if (moves.length) {
-      lists += `<div><div class="mut" style="margin:6px 0 4px">Bewegung</div>${moves.slice(0, 5).map((i) => {
-        const name = this._place(i);
-        return `<div class="row" style="padding:3px 0"><span class="cut">${esc(name)}</span><span class="${S[i].state === 'on' ? 'warn' : 'mut'}">${S[i].state === 'on' ? 'Jetzt' : hhmm(new Date(S[i].last_changed))}</span></div>`;
-      }).join('')}</div>`;
-    }
-    this._put('alarm', html + (lists ? `<div class="scroll">${lists}</div>` : ''));
+    this._put('alarm', html);
   }
 
   /* Zeile lock_view: true zeigt das Schloss nur an, ohne Knopf. */
@@ -1402,16 +1432,16 @@ class WandpanelCard extends HTMLElement {
     const st = S[id];
     this._lockId = id;
     const bell = this._bell(), rang = bell && new Date(S[bell.id].state), today = rang && !isNaN(rang) && dayKey(rang) === dayKey(new Date());
-    let html = this._config.lock_view && st && !dead(st) ? '<div class="row"><h2>Haustür</h2><span class="mut small">' + (today ? `Geklingelt ${hhmm(rang)}` : 'Nur Anzeige') + '</span></div>' : '<h2>Haustür</h2>';
+    let html = this._config.lock_view && st && !dead(st) || today ? `<div class="row"><h2>Haustür</h2><span class="mut small">${today ? `Geklingelt ${hhmm(rang)}` : 'Nur Anzeige'}</span></div>` : '<h2>Haustür</h2>';
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('lock', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('lock', 'App öffnen')}</div>`;
     else {
       const cls = st.state === 'locked' ? 'ok' : st.state === 'jammed' ? 'bad' : 'warn';
       const busy = ['locking', 'unlocking', 'opening'].includes(st.state);
       if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div>`;
-      else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
+      else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : `${st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}${this._canOpen() ? '<button data-a="open">Tür öffnen</button>' : ''}`}</div>`;
     }
-    const cam = this._cams().length ? '<button data-a="cams" style="font-weight:600">Kameras öffnen</button>' : this._link('camera', 'Kameras öffnen');
+    const cam = this._cams().length ? '' : this._link('camera', 'Kameras öffnen');
     if (cam) html += `<div class="sec" style="margin-top:auto">${cam}</div>`;
     this._put('lock', html);
   }
@@ -1503,6 +1533,7 @@ class WandpanelCard extends HTMLElement {
       if (this.$('solar').classList.contains('show') && this._solar && t - this._solar.at > 290000) this._loadSolar();
       if (this.$('weather').classList.contains('show')) this._renderWeather();
       this._renderEnergy(this._hass.states);
+      if (!this._idle && document.visibilityState === 'visible') { this._renderCamPanel(); if (t - (this._stillsAt || 0) > 900000) this._pullStills(); }
       this._renderHead(this._all || this._rooms());
       if (newDay) { this._day = 0; this._loadEvents(); this._renderCal(); }
       if (this._idle) this._renderIdle();
@@ -1737,7 +1768,9 @@ class WandpanelCard extends HTMLElement {
       case 'design': this._openDesigns(); break;
       case 'setdesign': this._setDesign(v); break;
       case 'designoff': this.$('designs').classList.remove('show'); break;
-      case 'cam': if ((this._bell() || {}).cam === v) this._openBell(false); else this._startLive(v); break;
+      case 'cam': if ((this._bell() || {}).cam === v) { this._openBell(false); break; }
+        if (!this._camOpen) this._openCams();
+        this._startLive(v); break;
       case 'belloff': this._closeBell(); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
@@ -1788,6 +1821,7 @@ class WandpanelCard extends HTMLElement {
         this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
       case 'lock': if (!this._config.lock_view) this._call('lock', 'lock', { entity_id: this._lockId }); break;
       case 'disarm': this._ask('Alarm unscharf schalten', this._alarmId, 'alarm_control_panel', 'alarm_disarm'); break;
+      case 'open': if (this._canOpen()) this._ask('Haustür öffnen', this._lockId, 'lock', 'open'); break;
       case 'unlock': if (!this._config.lock_view) this._ask('Haustür aufschließen', this._lockId, 'lock', 'unlock'); break;
       case 'key': this._key(v); break;
       default:
