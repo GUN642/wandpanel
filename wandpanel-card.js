@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.15
+ * Wandpanel für Home Assistant. Version 1.15.1
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.15';
+const VERSION = '1.15.1';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -335,6 +335,8 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .full .leak.small{inset:16px auto auto 50%;transform:translateX(-50%);height:60px;padding:0 24px;max-width:38vw}
 .root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
 .full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
+.full .col.solo{grid-template-rows:minmax(0,1fr)}
+.evd{font-weight:600;color:var(--mut);margin:14px 0 8px}
 .full .right{grid-template-rows:auto minmax(0,1fr) auto}
 .full .mid{min-height:0;display:flex;flex-direction:column;gap:12px}
 .full .mid.two-p .p:first-child{flex:0 1 auto}
@@ -427,7 +429,7 @@ class WandpanelCard extends HTMLElement {
         <header id="head"></header>
         <main>
           <div class="col">${panel('cal')}
-            <section class="p"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
+            <section class="p" id="todobox"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
             <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
           <div class="mid"><section class="p"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
@@ -453,6 +455,8 @@ class WandpanelCard extends HTMLElement {
     const dim = this.$('dim');
     dim.addEventListener('input', () => { this._dragging = true; this.$('dimlabel').lastElementChild.textContent = `Licht ${dim.value} %`; });
     dim.addEventListener('change', () => { this._dragging = false; this._setLevel(Number(dim.value)); });
+    this.$('todobox').style.display = this._config.todo ? '' : 'none';
+    this.$('todobox').parentElement.classList.toggle('solo', !this._config.todo);
     this._layout();
     this._render();
     this._subscribeTodo(true);
@@ -1301,13 +1305,24 @@ class WandpanelCard extends HTMLElement {
     else {
       const k = days[this._day], next = new Date(k); next.setDate(next.getDate() + 1);
       const list = this._events.filter((e) => e.start < next && (e.end > k || (+e.start === +e.end && e.start >= k)));
-      body = list.map((e) => `<div class="ev"><b>${e.all || e.start < k ? 'Tag' : hhmm(e.start)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`).join('') || '<div class="mut">Keine Termine.</div>';
+      const row = (e, from) => `<div class="ev"><b>${e.all || e.start < from ? 'Tag' : hhmm(e.start)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`;
+      body = list.map((e) => row(e, k)).join('') || '<div class="mut">Keine Termine.</div>';
+      if (!this._config.todo) {
+        /* Danach, was in den nächsten zwei Wochen neu beginnt. */
+        let last = '';
+        const later = this._events.filter((e) => e.start >= next).sort((a, b) => dayKey(a.start).localeCompare(dayKey(b.start)) || b.all - a.all || a.start - b.start);
+        for (const e of later) {
+          const key = dayKey(e.start);
+          if (key !== last) { const t = new Date(base); t.setDate(t.getDate() + 1); body += `<div class="evd">${key === dayKey(t) ? 'Morgen' : e.start.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>`; last = key; }
+          body += row(e, e.start);
+        }
+      }
     }
     this._put('cal', `<div class="row"><h2>Kalender</h2>${cals.length ? '<button data-a="month" style="padding:0 14px;font-weight:600">Monat</button>' : ''}</div><div class="days">${days.map((d, i) => `<button data-a="day" data-v="${i}" class="${i === this._day ? 'on' : ''}" aria-pressed="${i === this._day}"><small>${d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b></button>`).join('')}</div><div class="scroll">${body}</div>`);
   }
 
   _renderTodo() {
-    const id = this._pick('todo', 'todo');
+    const id = this._config.todo;
     const st = this._hass.states[id];
     const items = this._todos || [];
     const open = items.filter((t) => t.status !== 'completed');
@@ -1327,7 +1342,8 @@ class WandpanelCard extends HTMLElement {
   }
 
   _place(id) {
-    const area = this._area(id), a = area && (this._hass.areas || {})[area];
+    const area = this._area(id), a = area && (this._hass.areas || {})[area], bell = this._bell(), reg = this._hass.entities || {};
+    if (bell && (reg[id] || {}).device_id && reg[id].device_id === (reg[bell.id] || {}).device_id) return 'Haustür';
     return a ? a.name : this._hass.states[id].attributes.friendly_name || id;
   }
 
@@ -1403,10 +1419,10 @@ class WandpanelCard extends HTMLElement {
   /* ---------- Kameras ---------- */
 
   _cams() {
-    const hide = this._config.hide_cameras || [], S = this._hass.states;
+    const hide = this._config.hide_cameras || [], S = this._hass.states, bell = (this._bell() || {}).cam;
     return (this._config.cameras || this._ids('camera')).filter((id) => S[id]).map((id) => {
       const d = (this._hass.devices || {})[((this._hass.entities || {})[id] || {}).device_id];
-      return { id, name: (d && (d.name_by_user || d.name)) || S[id].attributes.friendly_name || id };
+      return { id, name: id === bell ? 'Türklingel' : (d && (d.name_by_user || d.name)) || S[id].attributes.friendly_name || id };
     }).filter((c) => !hide.includes(c.id) && !hide.includes(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 
@@ -1636,7 +1652,7 @@ class WandpanelCard extends HTMLElement {
     const cals = this._config.calendars || this._ids('calendar');
     if (!cals.length) return;
     const from = new Date(); from.setHours(0, 0, 0, 0);
-    const to = new Date(from); to.setDate(to.getDate() + 5);
+    const to = new Date(from); to.setDate(to.getDate() + 14);
     const got = await this._fetchEvents(cals, from, to);
     this._calError = got.failed.length === cals.length;
     if (!this._calError) this._events = got.events;
@@ -1655,7 +1671,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   async _subscribeTodo(force) {
-    const id = this._pick('todo', 'todo');
+    const id = this._config.todo;
     if (!id || (!force && id === this._todoId)) return;
     this._dropTodo();
     this._todoId = id;
