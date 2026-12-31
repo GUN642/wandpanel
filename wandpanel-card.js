@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.10
+ * Wandpanel für Home Assistant. Version 1.11
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.10';
+const VERSION = '1.11';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -123,6 +123,17 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .mhead{display:flex;align-items:center;gap:8px}
 .mhead h2{font-size:26px;flex:1;min-width:0}
 .mhead button{padding:0 16px;font-weight:600;min-width:48px}
+.cams{background:var(--bg);color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
+.cams .link{padding:0 16px}
+.cgrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px;align-content:start}
+.cam{padding:0;text-align:left;background:var(--pan);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;min-width:0}
+.cam .pic{aspect-ratio:16/9;width:100%;background:#000;display:flex;align-items:center;justify-content:center;color:var(--mut);overflow:hidden}
+.cam img{width:100%;height:100%;object-fit:cover;display:block}
+.cam .row{padding:10px 14px}
+.cam b{font-weight:600;font-size:18px}
+.clive{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;position:relative}
+.clive>*{width:min(100%,calc((100vh - 110px)*16/9));--ha-card-border-width:0;--ha-card-border-radius:0;--ha-card-background:#000;--ha-card-box-shadow:none}
+.clive .mut{width:auto;position:absolute}
 .mlegend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mut)}
 .mlegend i{display:inline-block;width:10px;height:10px;margin-right:6px}
 .mdow,.mweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -228,6 +239,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._built) this._closeCams();
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
@@ -261,6 +273,7 @@ class WandpanelCard extends HTMLElement {
         <nav id="nav" aria-label="Szenen"></nav>
       </div>
       <div class="over month" id="month" role="dialog" aria-modal="true" aria-label="Monatsansicht"><div class="mhead" id="mhead"></div><div class="mlegend" id="mlegend"></div><div class="mdow">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => `<span class="${i > 4 ? 'we' : ''}">${d}</span>`).join('')}</div><div id="mgrid"></div><div class="mday" id="mday"></div></div>
+      <div class="over cams" id="cams" role="dialog" aria-modal="true" aria-label="Kameras"><div class="mhead" id="camhead"></div><div class="cgrid" id="camgrid"></div><div class="clive" id="camlive" style="display:none"></div></div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="leak" id="leak" role="alert"></div>
@@ -293,7 +306,8 @@ class WandpanelCard extends HTMLElement {
 
   _ids(domain) {
     const reg = this._hass.entities || {};
-    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && (reg[id].hidden || reg[id].entity_category)));
+    /* Von eufy nur die Kameras: Alarmanlage, Bewegung und Licht im Panel bleiben bei Aqara und Hue. */
+    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && (reg[id].hidden || reg[id].entity_category || (reg[id].platform === 'eufy_home_security' && domain !== 'camera'))));
   }
 
   _area(id) {
@@ -573,6 +587,7 @@ class WandpanelCard extends HTMLElement {
     this._renderCal();
     this._renderTodo();
     this._renderEnergy(S);
+    this._renderCams();
     this._renderCar(S);
     this._renderLeak(S);
     this._renderAlarm(S);
@@ -708,9 +723,69 @@ class WandpanelCard extends HTMLElement {
       if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="sec mut">Nur Anzeige</div>`;
       else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
     }
-    const cam = this._link('camera', 'Kameras öffnen');
+    const cam = this._cams().length ? '<button data-a="cams" style="font-weight:600">Kameras öffnen</button>' : this._link('camera', 'Kameras öffnen');
     if (cam) html += `<div class="sec" style="margin-top:auto"><h2>Kameras</h2>${cam}</div>`;
     this._put('lock', html);
+  }
+
+  /* ---------- Kameras ---------- */
+
+  _cams() {
+    const hide = this._config.hide_cameras || [], S = this._hass.states;
+    return (this._config.cameras || this._ids('camera')).filter((id) => S[id]).map((id) => {
+      const d = (this._hass.devices || {})[((this._hass.entities || {})[id] || {}).device_id];
+      return { id, name: (d && (d.name_by_user || d.name)) || S[id].attributes.friendly_name || id };
+    }).filter((c) => !hide.includes(c.id) && !hide.includes(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  _openCams() { this._camOpen = true; this._renderCams(); this.$('cams').classList.add('show'); }
+
+  _closeCams() { this._stopLive(); this._camOpen = false; this.$('cams').classList.remove('show'); this._html.camgrid = undefined; this.$('camgrid').innerHTML = ''; }
+
+  _renderCams() {
+    if (!this._camOpen) return;
+    const S = this._hass.states, list = this._cams(), live = list.find((c) => c.id === this._live);
+    if (this._live && !live) this._stopLive();
+    this._put('camhead', `<h2>${live ? esc(live.name) : 'Kameras'}</h2>${live ? '<button data-a="camback">Alle Kameras</button>' : this._link('camera', 'eufy App')}<button data-a="camclose">Schließen</button>`);
+    this.$('camgrid').style.display = live ? 'none' : '';
+    this.$('camlive').style.display = live ? '' : 'none';
+    if (live) { if (this._player) this._player.hass = this._hass; return; }
+    this._put('camgrid', list.map((c) => {
+      const a = S[c.id].attributes, off = dead(S[c.id]), eufy = this._platform(c.id) === 'eufy_home_security';
+      const pic = !off && a.entity_picture && (!eufy || a.image_source);
+      const d = a.triggered_at && new Date(a.triggered_at);
+      const when = off ? 'Nicht erreichbar' : d && !isNaN(d) ? `${dayKey(d) === dayKey(new Date()) ? '' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }) + ' '}${hhmm(d)} Uhr` : '';
+      return `<button class="cam" data-a="cam" data-v="${esc(c.id)}"><span class="pic">${pic ? `<img alt="" src="${esc(a.entity_picture)}${a.image_updated ? `&v=${encodeURIComponent(a.image_updated)}` : ''}">` : `<span>${off ? 'Kein Bild' : 'Noch kein Bild. Antippen für live.'}</span>`}</span><span class="row"><b class="cut">${esc(c.name)}</b><span class="mut" style="white-space:nowrap">${when}</span></span></button>`;
+    }).join(''));
+  }
+
+  /* Livebild mit dem Player von Home Assistant. Endet nach 2 Minuten, damit Akkukameras nicht leer laufen. */
+  async _startLive(id) {
+    this._stopLive();
+    if (dead(this._hass.states[id])) { this._toast('Diese Kamera ist gerade nicht erreichbar.'); return; }
+    this._live = id;
+    this.$('camlive').innerHTML = '<div class="mut">Livebild startet. Das kann einige Sekunden dauern.</div>';
+    this._renderCams();
+    const token = (this._liveToken = {});
+    try {
+      const helpers = await window.loadCardHelpers();
+      const el = await helpers.createCardElement({ type: 'picture-entity', entity: id, camera_view: 'live', show_name: false, show_state: false, tap_action: { action: 'none' }, hold_action: { action: 'none' } });
+      if (token !== this._liveToken) return;
+      el.hass = this._hass;
+      this._player = el;
+      this.$('camlive').appendChild(el);
+    } catch (e) {
+      if (token !== this._liveToken) return;
+      this._stopLive(); this._renderCams(); this._toast('Das Livebild konnte nicht gestartet werden.');
+      return;
+    }
+    this._liveTimer = setTimeout(() => { this._stopLive(); this._renderCams(); this._toast('Livebild nach 2 Minuten beendet, das schont den Akku.'); }, 120000);
+  }
+
+  _stopLive() {
+    clearTimeout(this._liveTimer);
+    this._liveToken = null; this._live = null; this._player = null;
+    this.$('camlive').innerHTML = '';
   }
 
   _tick() {
@@ -735,7 +810,7 @@ class WandpanelCard extends HTMLElement {
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._closeMonth(); this._day = 0; this._renderCal(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._closeCams(); this._day = 0; this._renderCal(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
@@ -950,6 +1025,10 @@ class WandpanelCard extends HTMLElement {
       case 'mstep': this._openMonth(Number(v)); break;
       case 'mnow': this._openMonth(); break;
       case 'mclose': this._closeMonth(); break;
+      case 'cams': this._openCams(); break;
+      case 'cam': this._startLive(v); break;
+      case 'camback': this._stopLive(); this._renderCams(); break;
+      case 'camclose': this._closeCams(); break;
       case 'mday': this._showDay(v); break;
       case 'mdayoff': this.$('mday').classList.remove('show'); break;
       case 'day': this._day = Number(v); this._renderCal(); break;
