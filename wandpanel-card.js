@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.12
+ * Wandpanel für Home Assistant. Version 1.13
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.12';
+const VERSION = '1.13';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -33,48 +33,66 @@ const CAL_COLORS = [
 ];
 const COLORS = ['#5fe3ea', '#ff8a4c', '#c9b6ff', '#ff9bc4'];
 
+/* Designs. Eigene Gestaltung, angelehnt an Stilrichtungen. Voreinstellung per Zeile design: cyber | matrix | sport | japandi. */
+const DESIGNS = {
+  cyber: { name: 'Cyberpunk', font: 'Chakra+Petch:wght@400;500;600', v: "--acc:#f4e04d;--fill:#f4e04d;--on:#0b1217;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--edge:#3d6470;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--warn:#f4e04d;--red:#ff5d5d;--clk:#f4e04d;--we:#ff8a8a;--rad:0px;--rb:0px;--font:'Chakra Petch';--num:'Chakra Petch';--ibg:#000;--itx:#d9e6e9;--iacc:#f4e04d;--imut:#9fb8c0;--alarm:#3a0808" },
+  matrix: { name: 'Punktmatrix', font: 'Doto:wght@700;900&family=Space+Grotesk:wght@400;500;600', v: "--acc:#fff;--fill:#fff;--on:#000;--bg:#000;--pan:#101010;--tile:#1c1c1c;--btn:#292929;--line:#101010;--edge:transparent;--tx:#fff;--mut:#a6a6a6;--cy:#fff;--warn:#ffc24d;--red:#ff5247;--clk:#fff;--we:#ff5247;--rad:24px;--rb:16px;--font:'Space Grotesk';--num:'Doto';--ibg:#000;--itx:#fff;--iacc:#fff;--imut:#a6a6a6;--alarm:#4a0500" },
+  sport: { name: 'Sportwagen', font: 'Saira:ital,wght@0,400;0,500;0,600;1,500;1,600', v: "--acc:#ff6a5e;--fill:#d5001c;--on:#fff;--bg:#0c0d0f;--pan:#16181c;--tile:#212429;--btn:#2b2f35;--line:#2b2f35;--edge:transparent;--tx:#f5f5f3;--mut:#a9adb3;--cy:#8fd6ae;--warn:#ffb35c;--red:#ff6a5e;--clk:#f5f5f3;--we:#ff6a5e;--rad:6px;--rb:4px;--font:'Saira';--num:'Saira';--ibg:#000;--itx:#f5f5f3;--iacc:#f5f5f3;--imut:#a9adb3;--alarm:#4a0009" },
+  japandi: { name: 'Japandi', font: 'Zen+Kaku+Gothic+New:wght@400;500;700&family=Shippori+Mincho:wght@500;600', v: "--acc:#7d4f33;--fill:#7d4f33;--on:#fff;--bg:#e9e1d5;--pan:#f8f4ec;--tile:#ece4d8;--btn:#e0d6c6;--line:#ddd2c2;--edge:transparent;--tx:#2e2a25;--mut:#665e53;--cy:#45633f;--warn:#97491f;--red:#ad2318;--clk:#2e2a25;--we:#a8412f;--rad:16px;--rb:12px;--font:'Zen Kaku Gothic New';--num:'Shippori Mincho';--ibg:#1f1b17;--itx:#e9dfd0;--iacc:#e6cfa8;--imut:#a99d8b;--alarm:#efb8ae" },
+};
+const loadFont = (d) => {
+  if (!DESIGNS[d] || document.getElementById(`wandpanel-font-${d}`)) return;
+  const l = document.createElement('link');
+  l.id = `wandpanel-font-${d}`; l.rel = 'stylesheet';
+  l.href = `https://fonts.googleapis.com/css2?family=${DESIGNS[d].font}&display=swap`;
+  document.head.appendChild(l);
+};
+
 const CSS = `
-:host{display:block;--acc:#f4e04d;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--red:#ff5d5d}
+:host{display:block;${DESIGNS.cyber.v}}
+${Object.entries(DESIGNS).map(([k, d]) => `:host([data-design="${k}"]),.sw[data-v="${k}"]{${d.v}}`).join('\n')}
 *{box-sizing:border-box}
-.root{background:var(--bg);background-image:linear-gradient(#0d161b 1px,transparent 1px),linear-gradient(90deg,#0d161b 1px,transparent 1px);background-size:48px 48px;color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;line-height:1.35;padding:16px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.root{background:var(--bg);background-image:linear-gradient(#0d161b 1px,transparent 1px),linear-gradient(90deg,#0d161b 1px,transparent 1px);background-size:48px 48px;color:var(--tx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:16px;line-height:1.35;padding:16px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 button,input{font:inherit;color:inherit}
-button{border:0;margin:0;background:var(--btn);cursor:pointer;min-height:44px;touch-action:manipulation}
-button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+button{border:0;border-radius:var(--rb);margin:0;background:var(--btn);cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--tx);outline-offset:-3px}
 h2{margin:0;font-size:18px;font-weight:600}
 .mut{color:var(--mut)}
-.p{background:var(--line);padding:1px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));display:flex;min-width:0;min-height:0}
-.i{background:var(--pan);clip-path:polygon(0 0,calc(100% - 19.6px) 0,100% 19.6px,100% 100%,19.6px 100%,0 calc(100% - 19.6px));flex:1;min-width:0;min-height:0;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.p{border-radius:var(--rad);background:var(--line);padding:1px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));display:flex;min-width:0;min-height:0}
+.i{border-radius:calc(var(--rad) - 1px);background:var(--pan);clip-path:polygon(0 0,calc(100% - 19.6px) 0,100% 19.6px,100% 100%,19.6px 100%,0 calc(100% - 19.6px));flex:1;min-width:0;min-height:0;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
 .scroll{overflow-y:auto;min-height:0;flex:1;scrollbar-width:none}
 .scroll::-webkit-scrollbar{display:none}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 32px}
-.clock{font-size:66px;line-height:64px;font-weight:600;color:var(--acc);font-variant-numeric:tabular-nums}
+.clock{font-size:66px;line-height:64px;font-weight:600;color:var(--clk);font-family:var(--num),var(--font),sans-serif;font-variant-numeric:tabular-nums}
 .when{display:flex;align-items:center;gap:22px}
 .when b{display:block;font-size:22px;font-weight:600;line-height:1.2}
 .facts{display:flex;align-items:center;gap:28px}
 .facts b{display:block;font-size:24px;font-weight:600;line-height:1.15}
-.menu{width:48px;height:48px;display:none;align-items:center;justify-content:center;padding:0}
+.menu,.tool{width:48px;height:48px;display:none;align-items:center;justify-content:center;padding:0}
+.tool{display:flex}
+.tools{display:flex;gap:8px}
 .days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 .days button{padding:6px 0;background:var(--tile);text-align:center;line-height:1.25}
 .days b{display:block;font-size:20px;font-weight:600}
 .days small{font-size:14px}
-.on{background:var(--acc)!important;color:#0b1217!important}
+.on{background:var(--fill)!important;color:var(--on)!important}
 .ev{display:grid;grid-template-columns:52px 10px minmax(0,1fr);gap:10px;margin-bottom:12px;line-height:1.25}
 .ev i{width:10px;height:10px;margin-top:6px}
 .ev b{font-weight:600;font-variant-numeric:tabular-nums}
 .ev small{font-size:14px;color:var(--mut)}
 .task{width:100%;background:none;display:flex;align-items:center;gap:14px;text-align:left;padding:0;font-size:17px}
 .task svg{flex:none}
-.task.done{color:#8aa3ab;text-decoration:line-through}
+.task.done{color:var(--mut);text-decoration:line-through}
 .add{display:flex;gap:4px}
-.add input{flex:1;min-width:0;height:44px;border:0;border-radius:0;background:var(--tile);padding:0 12px;font-size:16px;-webkit-user-select:text;user-select:text}
+.add input{flex:1;min-width:0;height:44px;border:0;border-radius:var(--rb);background:var(--tile);padding:0 12px;font-size:16px;-webkit-user-select:text;user-select:text}
 .add input::placeholder{color:var(--mut)}
 .add button{width:48px;font-size:24px;padding:0}
 .tabs{display:flex;gap:4px;padding-right:14px}
 .tabs button{padding:0 16px;font-weight:600}
-.tabs .on{background:var(--tx)!important}
-.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:88px;gap:6px;padding:6px;border:2px solid #3d6470}
+.tabs .on{background:var(--tx)!important;color:var(--bg)!important}
+.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:88px;gap:6px;padding:6px;border:2px solid var(--edge)}
 .room{hyphens:auto;padding:9px 12px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;background:var(--tile);min-height:0;min-width:0;overflow:hidden}
 .room .row{min-width:0;width:100%;gap:6px}
 .room .n{font-size:17px;font-weight:600;line-height:1.15;min-width:0;overflow-wrap:anywhere;hyphens:auto}
@@ -84,9 +102,10 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .room.lit{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--pan));box-shadow:inset 0 0 0 1px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
 .room.lit.sel{box-shadow:inset 0 0 0 3px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
 .dim{padding:0 14px}
-.dim input{width:100%;height:44px;margin:0;accent-color:var(--acc)}
+.dim input{width:100%;height:44px;margin:0;accent-color:var(--fill)}
 .bar{height:12px;background:var(--btn)}
 .bar i{display:block;height:12px;background:var(--cy)}
+.pv,.carrow b,.room .t,.two b,.facts b{font-family:var(--num),var(--font),sans-serif}
 .pv{font-size:34px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
 .carrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .carrow b{display:block;font-size:26px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
@@ -98,35 +117,35 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .two span{font-size:15px}
 .sec{display:flex;flex-direction:column;gap:8px}
 .state{font-size:24px;font-weight:600;line-height:1.2}
-.ok{color:var(--cy)}.warn{color:var(--acc)}.bad{color:var(--red)}
+.ok{color:var(--cy)}.warn{color:var(--warn)}.bad{color:var(--red)}
 .btns{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
 .btns button{font-weight:600;padding:0 4px;font-size:15px}
-.link{display:flex;align-items:center;justify-content:center;min-height:44px;background:var(--btn);color:var(--tx);font-weight:600;text-decoration:none}
+.link{border-radius:var(--rb);display:flex;align-items:center;justify-content:center;min-height:44px;background:var(--btn);color:var(--tx);font-weight:600;text-decoration:none}
 nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
+nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
 .over{position:fixed;inset:0;z-index:30;display:none}
 .over.show{display:flex}
-.idle{background:#000;color:#d9e6e9;font-family:'Chakra Petch',-apple-system,sans-serif;flex-direction:column;justify-content:space-between;padding:5vmin;cursor:pointer;font-size:clamp(18px,2.3vw,30px);font-weight:500}
-.idle .big{font-size:31vw;line-height:.85;font-weight:600;letter-spacing:-.03em;color:var(--acc);font-variant-numeric:tabular-nums}
+.idle{background:var(--ibg);color:var(--itx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;flex-direction:column;justify-content:space-between;padding:5vmin;cursor:pointer;font-size:clamp(18px,2.3vw,30px);font-weight:500}
+.idle .big{font-size:31vw;line-height:.85;font-weight:600;letter-spacing:-.03em;color:var(--iacc);font-family:var(--num),var(--font),sans-serif;font-variant-numeric:tabular-nums}
 .idle .foot{display:flex;flex-wrap:wrap;gap:2vw 6vw}
-.idle small{display:block;color:var(--mut);font-size:.75em}
-.pin{background:rgba(0,0,0,.8);align-items:center;justify-content:center;font-family:'Chakra Petch',-apple-system,sans-serif;color:var(--tx);font-size:18px}
-.box{background:var(--pan);border:1px solid #3d6470;padding:24px;width:320px;text-align:center}
+.idle small{display:block;color:var(--imut);font-size:.75em}
+.pin{background:rgba(0,0,0,.8);align-items:center;justify-content:center;font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;color:var(--tx);font-size:18px}
+.box{border-radius:var(--rad);background:var(--pan);border:1px solid var(--line);padding:24px;width:320px;text-align:center}
 .dots{height:44px;font-size:34px;letter-spacing:10px;color:var(--acc);line-height:44px}
 .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .keys button{padding:0}
 .keys button{height:62px;font-size:24px;font-weight:600}
 .keys .w{font-size:16px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;background:var(--tx);color:#0b1217;padding:12px 20px;font-weight:600;display:none;max-width:90vw}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;border-radius:var(--rb);background:var(--tx);color:var(--bg);padding:12px 20px;font-weight:600;display:none;max-width:90vw}
 .toast.show{display:block}
-.month{background:var(--bg);color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:8px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
+.month{background:var(--bg);color:var(--tx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:8px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
 .mhead{display:flex;align-items:center;gap:8px}
 .mhead h2{font-size:26px;flex:1;min-width:0}
 .mhead button{padding:0 16px;font-weight:600;min-width:48px}
-.cams{background:var(--bg);color:var(--tx);font-family:'Chakra Petch',-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
+.cams{background:var(--bg);color:var(--tx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:16px;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
 .cams .link{padding:0 16px}
 .cgrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px;align-content:start}
-.cam{padding:0;text-align:left;background:var(--pan);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;min-width:0}
+.cam{overflow:hidden;padding:0;text-align:left;background:var(--pan);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;min-width:0}
 .cam .pic{aspect-ratio:16/9;width:100%;background:#000;display:flex;align-items:center;justify-content:center;color:var(--mut);overflow:hidden}
 .cam img{width:100%;height:100%;object-fit:cover;display:block}
 .cam .row{padding:10px 14px}
@@ -138,14 +157,14 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .mlegend i{display:inline-block;width:10px;height:10px;margin-right:6px}
 .mdow,.mweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .mdow{text-align:center;font-weight:600;color:var(--mut)}
-.mdow .we,.mcell.we:not(.now) .d{color:#ff8a8a}
+.mdow .we,.mcell.we:not(.now) .d{color:var(--we)}
 #mgrid{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}
 .mweek{flex:1;min-height:0;position:relative}
 .mcell{background:var(--pan);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:flex-start;justify-content:space-between;padding:3px 6px;min-height:0;min-width:0;overflow:hidden;text-align:left;line-height:22px}
 .mcell .d{font-weight:600;font-variant-numeric:tabular-nums}
 .mcell.out .d{opacity:.55}
 .mcell.now{box-shadow:inset 0 0 0 2px var(--acc)}
-.mcell.now .d{opacity:1;background:var(--acc);color:#0b1217;padding:0 7px}
+.mcell.now .d{opacity:1;border-radius:var(--rb);background:var(--fill);color:var(--on);padding:0 7px}
 .mcell small{font-size:13px;color:var(--mut)}
 .mbar{position:absolute;height:20px;line-height:20px;font-size:14px;font-weight:500;padding:0 6px;white-space:nowrap;overflow:hidden;pointer-events:none;color:#0b1217}
 .mbar.t{background:var(--btn)!important;color:var(--tx);border-left:4px solid}
@@ -155,8 +174,46 @@ nav button{min-height:56px;font-size:18px;font-weight:600;padding:0 12px;clip-pa
 .mday .box{width:min(520px,100%);max-height:80vh;display:flex;flex-direction:column;gap:14px;text-align:left}
 .mday .list{overflow-y:auto;min-height:0}
 .mday .ev{grid-template-columns:128px 10px minmax(0,1fr);font-size:17px}
-.alarm .root{background-image:none;background-color:#3a0808}
-.leak{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:#c21f1f;color:#fff;text-align:center;font-family:'Chakra Petch',-apple-system,sans-serif;font-size:clamp(20px,3vw,32px);font-weight:600}
+.alarm .root{background-image:none!important;background-color:var(--alarm)!important}
+.designs{background:rgba(0,0,0,.8);align-items:center;justify-content:center;padding:16px;font-family:var(--font),-apple-system,sans-serif;color:var(--tx);font-size:16px}
+.designs .box{width:min(860px,100%);max-height:92vh;overflow-y:auto;text-align:left;display:flex;flex-direction:column;gap:16px}
+.swl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.sw{padding:14px;text-align:left;border-radius:var(--rad);background:var(--bg);color:var(--tx);border:2px solid var(--btn);font-family:var(--font),sans-serif;display:flex;flex-direction:column;gap:10px}
+.sw.cur{border-color:var(--fill)}
+.sw .c{font-family:var(--num),var(--font),sans-serif;font-size:40px;line-height:1;font-weight:600;color:var(--clk)}
+.sw .g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sw .g span{height:34px;border-radius:var(--rb);background:var(--pan)}
+.sw .g span+span{background:var(--fill)}
+.sw b{font-weight:600;font-size:18px}
+/* Punktmatrix */
+:host([data-design="matrix"]) .root{background-image:radial-gradient(#1f1f1f 1px,transparent 1.4px);background-size:14px 14px}
+:host([data-design="matrix"]) :is(.clock,.pv,.idle .big,.carrow b,.room .t,.two b,.facts b),.sw[data-v="matrix"] .c{font-weight:900}
+:host([data-design="matrix"]) .clock{font-size:72px}
+:host([data-design="matrix"]) .room.lit,:host([data-design="matrix"]) .room.lit.sel{color:#000;background:#fff;box-shadow:none}
+:host([data-design="matrix"]) .room.lit .mut{color:#555}
+:host([data-design="matrix"]) .room.sel{box-shadow:inset 0 0 0 2px #fff}
+:host([data-design="matrix"]) .room.lit.sel{box-shadow:inset 0 0 0 3px #ff3b30}
+:host([data-design="matrix"]) .ev i,:host([data-design="matrix"]) .mlegend i{border-radius:50%}
+:host([data-design="matrix"]) .bar{background:radial-gradient(circle,#3a3a3a 2.4px,transparent 3px) 0 50%/8px 8px repeat-x}
+:host([data-design="matrix"]) .bar i{background:radial-gradient(circle,#fff 2.4px,transparent 3px) 0 50%/8px 8px repeat-x}
+/* Sportwagen */
+:host([data-design="sport"]) .root{background-image:linear-gradient(180deg,#1b1d21,#0c0d0f 45%);background-size:100% 100%}
+:host([data-design="sport"]) .p{background:linear-gradient(180deg,#444a52,#22252a 40%)}
+:host([data-design="sport"]) :is(.clock,.pv,.idle .big,.carrow b,.room .t),.sw[data-v="sport"] .c{font-style:italic;font-weight:500}
+:host([data-design="sport"]) .room.lit,:host([data-design="sport"]) .room.lit.sel{color:var(--tx);background:linear-gradient(var(--fill),var(--fill)) 0 100%/var(--lv,100%) 5px no-repeat,#30343b;box-shadow:none}
+:host([data-design="sport"]) .room.sel,:host([data-design="sport"]) .room.lit.sel{box-shadow:inset 0 0 0 1px #8b9097}
+:host([data-design="sport"]) .bar i{background:repeating-linear-gradient(90deg,var(--tx) 0 6px,transparent 6px 9px)}
+/* Japandi */
+:host([data-design="japandi"]) .root{background-image:none}
+:host([data-design="japandi"]) .room.lit,:host([data-design="japandi"]) .room.lit.sel{color:#2e2a25;background:#f4d99f;box-shadow:none}
+:host([data-design="japandi"]) .room.sel,:host([data-design="japandi"]) .room.lit.sel{box-shadow:inset 0 0 0 2px #7d4f33}
+:host([data-design="japandi"]) .bar,:host([data-design="japandi"]) .bar i{border-radius:6px}
+:host([data-design="japandi"]) .mcell{border-radius:6px}
+:host([data-design="japandi"]) .mbar{border-radius:4px}
+:host([data-design="japandi"]) .cam .pic{background:#d6cbba;color:#4e473e}
+/* Abgeschrägte Ecken nur im Cyberpunk Design */
+:host(:not([data-design="cyber"])) :is(.p,.i,nav button){clip-path:none}
+.leak{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:#c21f1f;color:#fff;text-align:center;font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:clamp(20px,3vw,32px);font-weight:600}
 .leak.show{display:flex}
 .leak b{font-size:clamp(56px,13vw,150px);line-height:.95;font-weight:600}
 .leak button{background:#fff;color:#7d0f0f;font-size:22px;font-weight:600;padding:14px 32px;margin-top:16px}
@@ -207,8 +264,7 @@ class WandpanelCard extends HTMLElement {
       throw new Error('pin: bitte 4 bis 8 Ziffern in Anführungszeichen angeben');
     }
     this._config = { idle_minutes: 3, fullscreen: true, links: {}, ...config, links: config.links || {} };
-    if (config.accent && /^#[0-9a-f]{6}$/i.test(config.accent)) this.style.setProperty('--acc', config.accent);
-    if (this._built) this._render();
+    if (this._built) { this._applyDesign(this._savedDesign()); this._render(); }
   }
 
   getCardSize() { return 12; }
@@ -252,12 +308,7 @@ class WandpanelCard extends HTMLElement {
 
   _build() {
     this._built = true;
-    if (!document.getElementById('wandpanel-font')) {
-      const l = document.createElement('link');
-      l.id = 'wandpanel-font'; l.rel = 'stylesheet';
-      l.href = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&display=swap';
-      document.head.appendChild(l);
-    }
+    this._applyDesign(this._savedDesign());
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div id="wrap">
       <div class="root">
         <header id="head"></header>
@@ -274,6 +325,7 @@ class WandpanelCard extends HTMLElement {
       </div>
       <div class="over month" id="month" role="dialog" aria-modal="true" aria-label="Monatsansicht"><div class="mhead" id="mhead"></div><div class="mlegend" id="mlegend"></div><div class="mdow">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => `<span class="${i > 4 ? 'we' : ''}">${d}</span>`).join('')}</div><div id="mgrid"></div><div class="mday" id="mday"></div></div>
       <div class="over cams" id="cams" role="dialog" aria-modal="true" aria-label="Kameras"><div class="mhead" id="camhead"></div><div class="cgrid" id="camgrid"></div><div class="clive" id="camlive" style="display:none"></div></div>
+      <div class="over designs" id="designs" role="dialog" aria-modal="true" aria-label="Design wählen"></div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="leak" id="leak" role="alert"></div>
@@ -294,6 +346,36 @@ class WandpanelCard extends HTMLElement {
     if (!this._built) return;
     const full = this._config.fullscreen && !this._edit && !this._menuOpen;
     this.$('wrap').classList.toggle('full', !!full);
+  }
+
+  /* Das Design merkt sich jedes Gerät selbst. */
+  _savedDesign() {
+    let d; try { d = localStorage.getItem('wandpanel-design'); } catch (e) { /* kein Speicher, dann Voreinstellung */ }
+    return DESIGNS[d] ? d : DESIGNS[this._config.design] ? this._config.design : 'cyber';
+  }
+
+  _applyDesign(d) {
+    this._design = d;
+    loadFont(d);
+    this.setAttribute('data-design', d);
+    const own = this._config.accent;
+    for (const k of ['--acc', '--fill', '--clk', '--warn', '--iacc']) {
+      if (d === 'cyber' && /^#[0-9a-f]{6}$/i.test(own)) this.style.setProperty(k, own); else this.style.removeProperty(k);
+    }
+  }
+
+  _openDesigns() {
+    Object.keys(DESIGNS).forEach(loadFont);
+    this._put('designs', `<div class="box"><h2>Design wählen</h2><div class="swl">${Object.entries(DESIGNS).map(([k, d]) => `<button class="sw ${k === this._design ? 'cur' : ''}" data-a="setdesign" data-v="${k}" aria-pressed="${k === this._design}"><span class="c">12:30</span><span class="g"><span></span><span></span></span><b>${d.name}</b></button>`).join('')}</div><div class="mut">Gilt nur für dieses Gerät.</div><button data-a="designoff" style="font-weight:600">Schließen</button></div>`);
+    this.$('designs').classList.add('show');
+  }
+
+  _setDesign(d) {
+    if (!DESIGNS[d]) return;
+    try { localStorage.setItem('wandpanel-design', d); } catch (e) { this._toast('Das Gerät kann die Auswahl nicht speichern.'); }
+    this._applyDesign(d);
+    this.$('designs').classList.remove('show');
+    this._renderMonth();
   }
 
   _put(id, html) {
@@ -565,7 +647,7 @@ class WandpanelCard extends HTMLElement {
     if (plugs.length) tabs.push(['data-a="plugs"', pv, 'Steckdosen']);
     if (heat) tabs.push(['data-a="heat"', hv, 'Heizung']);
     this._put('tabs', `<h2>${hv ? 'Heizung' : pv ? 'Steckdosen' : 'Räume'}</h2>${tabs.length ? `<div class="tabs">${tabs.map((t) => `<button ${t[0]} class="${t[1] ? 'on' : ''}" aria-pressed="${t[1]}">${esc(t[2])}</button>`).join('')}</div>` : ''}`);
-    this._put('rooms', hv ? this._heatTiles(heat) : pv ? this._plugTiles(plugs) : shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
+    this._put('rooms', hv ? this._heatTiles(heat) : pv ? this._plugTiles(plugs) : shown.map((r) => `<button class="room ${r.on ? 'lit' : ''} ${r === sel ? 'sel' : ''}" data-a="room" data-v="${esc(r.id)}" aria-pressed="${r.on}" style="--lv:${r.level}%;--gl:${20 + r.level}px;--gp:${Math.round(15 + r.level * 0.35)}%">
       <span class="row" style="align-items:flex-start"><span class="n">${esc(r.name)}</span>${BULB}</span>
       <span class="row" style="align-items:baseline"><span class="t">${r.temp || ''}</span><span>${r.dead ? 'Nicht erreichbar' : r.on ? r.level + ' %' : 'Aus'}</span></span></button>`).join('')
       || '<div class="mut" style="padding:12px;grid-column:1/-1">Noch keine Lichter gefunden.</div>');
@@ -614,7 +696,7 @@ class WandpanelCard extends HTMLElement {
     }
     this._put('head', `<div class="when"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
       <div class="facts">${facts.map((f) => `<div><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
-      <button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>`);
+      <div class="tools"><button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
   }
 
   _doors() {
@@ -644,7 +726,7 @@ class WandpanelCard extends HTMLElement {
     this._put('todohead', `<h2 class="cut">${esc(this._config.todo_name || (st && st.attributes.friendly_name) || 'Aufgaben')}</h2><span class="mut" style="padding-right:10px">${open.length} offen</span>`);
     const show = [...open, ...items.filter((t) => t.status === 'completed').slice(0, 3)];
     this._put('todo', show.map((t) => {
-      const d = t.status === 'completed', c = d ? '#8aa3ab' : 'var(--acc)';
+      const d = t.status === 'completed', c = d ? 'var(--mut)' : 'var(--acc)';
       return `<button class="task ${d ? 'done' : ''}" data-a="todo" data-v="${esc(t.uid)}" aria-pressed="${d}"><svg aria-hidden="true" width="24" height="24" fill="none" stroke-width="2"><path d="M2 2h15l5 5v15H7l-5-5z" style="stroke:${c}"/>${d ? `<path d="M7 12l4 4 7-8" style="stroke:${c}"/>` : ''}</svg><span class="cut">${esc(t.summary)}</span></button>`;
     }).join('') || `<div class="mut">${id ? 'Alles erledigt.' : 'Keine Liste gefunden.'}</div>`);
     this.$('addform').style.display = id ? '' : 'none';
@@ -823,7 +905,7 @@ class WandpanelCard extends HTMLElement {
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._closeMonth(); this._closeCams(); this._day = 0; this._renderCal(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._day = 0; this._renderCal(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
@@ -1039,6 +1121,9 @@ class WandpanelCard extends HTMLElement {
       case 'mnow': this._openMonth(); break;
       case 'mclose': this._closeMonth(); break;
       case 'cams': this._openCams(); break;
+      case 'design': this._openDesigns(); break;
+      case 'setdesign': this._setDesign(v); break;
+      case 'designoff': this.$('designs').classList.remove('show'); break;
       case 'cam': this._startLive(v); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
