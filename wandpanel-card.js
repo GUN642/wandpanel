@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.13
+ * Wandpanel für Home Assistant. Version 1.14
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.13';
+const VERSION = '1.14';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -33,12 +33,38 @@ const CAL_COLORS = [
 ];
 const COLORS = ['#5fe3ea', '#ff8a4c', '#c9b6ff', '#ff9bc4'];
 
+/* Müllabfuhr erkennt das Panel am Titel des Termins. */
+const WASTE = /^\s*(müll)?abfuhr\b|restmüll|biomüll|biotonne|gelber? (sack|tonne)|blaue tonne|papiertonne|altpapier|sperrmüll|grünschnitt|schadstoffmobil/i;
+const SEVERITY = { Minor: 1, Moderate: 2, Severe: 3, Extreme: 4 };
+const proper = (t) => String(t || 'Warnung').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(Und|Mit|Vor|Von|In)\b/g, (m) => m.toLowerCase());
+const load = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+const wmo = (c, day) => {
+  if (c === 0) return day ? 'Sonnig' : 'Klar';
+  if (c === 1) return day ? 'Meist sonnig' : 'Meist klar';
+  return { 2: 'Wolkig', 3: 'Bedeckt', 45: 'Nebel', 48: 'Reifnebel', 51: 'Leichter Niesel', 53: 'Niesel', 55: 'Starker Niesel', 56: 'Eisniesel', 57: 'Eisniesel', 61: 'Leichter Regen', 63: 'Regen', 65: 'Starkregen', 66: 'Eisregen', 67: 'Eisregen', 71: 'Leichter Schnee', 73: 'Schnee', 75: 'Starker Schnee', 77: 'Schneegriesel', 80: 'Leichte Schauer', 81: 'Schauer', 82: 'Starke Schauer', 85: 'Schneeschauer', 86: 'Schneeschauer', 95: 'Gewitter', 96: 'Gewitter, Hagel', 99: 'Gewitter, Hagel' }[c] || 'Unklar';
+};
+const wxIcon = (c, day, size) => {
+  const cloud = 'M7 17.5h10a4 4 0 0 0 .6-7.9A6 6 0 0 0 6.2 10 3.8 3.8 0 0 0 7 17.5z', up = 'M7 14.5h10a3.6 3.6 0 0 0 .6-7.1A5.6 5.6 0 0 0 6.8 7.9 3.4 3.4 0 0 0 7 14.5z';
+  const sun = '<circle cx="12" cy="12" r="4.2"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>', moon = '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>';
+  const p = c <= 1 ? (day ? sun : moon) : c === 2 ? `<path d="${day ? 'M8.5 7.6a3.6 3.6 0 0 1 6.3-1.6M9.6 2.6l.5 1.4M4.4 6l1.3.8M15.6 2.9l-.7 1.3' : 'M13.5 3.5a4.6 4.6 0 0 0 4.7 4.6'}"/><path d="M7 19h10a3.7 3.7 0 0 0 .6-7.3A5.6 5.6 0 0 0 6.8 12.2 3.4 3.4 0 0 0 7 19z"/>`
+    : c === 3 ? `<path d="${cloud}"/>` : c < 50 ? '<path d="M4 8h16M6 12h14M4 16h13M8 20h9"/>'
+      : c >= 95 ? `<path d="${up}"/><path d="M12.5 14.5L10 18.5h3.5L11 22.5"/>`
+        : (c >= 71 && c <= 77) || c === 85 || c === 86 ? `<path d="${up}"/><path d="M8 18v.01M12 18v.01M16 18v.01M10 21.4v.01M14 21.4v.01" stroke-width="2.6" stroke-linecap="round"/>`
+          : `<path d="${up}"/><path d="M8.5 17.5l-1 3M12.5 17.5l-1 3${[51, 53, 61, 80].includes(c) ? '' : 'M16.5 17.5l-1 3'}"/>`;
+  return `<svg class="wi" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">${p}</svg>`;
+};
+const line = (p) => p.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+const bar = (x, y, w, h) => { const q = Math.min(3, w / 2, h); return `M${x.toFixed(1)} ${(y + h).toFixed(1)}v${(q - h).toFixed(1)}q0 ${-q} ${q} ${-q}h${(w - 2 * q).toFixed(1)}q${q} 0 ${q} ${q}v${(h - q).toFixed(1)}z`; };
+/* Orte zur Orientierung auf der Radarkarte. */
+const CITIES = [['Stuttgart', 48.78, 9.18], ['Ulm', 48.4, 9.99], ['Augsburg', 48.37, 10.9], ['München', 48.14, 11.58], ['Memmingen', 47.98, 10.18], ['Ravensburg', 47.78, 9.61], ['Konstanz', 47.66, 9.18], ['Freiburg', 48, 7.85], ['Karlsruhe', 49.01, 8.4], ['Heilbronn', 49.14, 9.22], ['Aalen', 48.84, 10.09], ['Reutlingen', 48.49, 9.21], ['Kempten', 47.73, 10.32], ['Nürnberg', 49.45, 11.08], ['Würzburg', 49.79, 9.95], ['Frankfurt', 50.11, 8.68], ['Mannheim', 49.49, 8.47], ['Ingolstadt', 48.76, 11.42], ['Regensburg', 49.01, 12.1], ['Passau', 48.57, 13.46], ['Hof', 50.31, 11.91], ['Saarbrücken', 49.24, 6.99], ['Trier', 49.76, 6.64], ['Köln', 50.94, 6.96], ['Dortmund', 51.51, 7.47], ['Münster', 51.96, 7.63], ['Kassel', 51.31, 9.49], ['Erfurt', 50.98, 11.03], ['Leipzig', 51.34, 12.37], ['Dresden', 51.05, 13.74], ['Berlin', 52.52, 13.4], ['Magdeburg', 52.13, 11.63], ['Hannover', 52.37, 9.73], ['Bremen', 53.08, 8.8], ['Hamburg', 53.55, 9.99], ['Kiel', 54.32, 10.14], ['Rostock', 54.09, 12.1]];
+
 /* Designs. Eigene Gestaltung, angelehnt an Stilrichtungen. Voreinstellung per Zeile design: cyber | matrix | sport | japandi. */
 const DESIGNS = {
-  cyber: { name: 'Cyberpunk', font: 'Chakra+Petch:wght@400;500;600', v: "--acc:#f4e04d;--fill:#f4e04d;--on:#0b1217;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--edge:#3d6470;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--warn:#f4e04d;--red:#ff5d5d;--clk:#f4e04d;--we:#ff8a8a;--rad:0px;--rb:0px;--font:'Chakra Petch';--num:'Chakra Petch';--ibg:#000;--itx:#d9e6e9;--iacc:#f4e04d;--imut:#9fb8c0;--alarm:#3a0808" },
-  matrix: { name: 'Punktmatrix', font: 'Doto:wght@700;900&family=Space+Grotesk:wght@400;500;600', v: "--acc:#fff;--fill:#fff;--on:#000;--bg:#000;--pan:#101010;--tile:#1c1c1c;--btn:#292929;--line:#101010;--edge:transparent;--tx:#fff;--mut:#a6a6a6;--cy:#fff;--warn:#ffc24d;--red:#ff5247;--clk:#fff;--we:#ff5247;--rad:24px;--rb:16px;--font:'Space Grotesk';--num:'Doto';--ibg:#000;--itx:#fff;--iacc:#fff;--imut:#a6a6a6;--alarm:#4a0500" },
-  sport: { name: 'Sportwagen', font: 'Saira:ital,wght@0,400;0,500;0,600;1,500;1,600', v: "--acc:#ff6a5e;--fill:#d5001c;--on:#fff;--bg:#0c0d0f;--pan:#16181c;--tile:#212429;--btn:#2b2f35;--line:#2b2f35;--edge:transparent;--tx:#f5f5f3;--mut:#a9adb3;--cy:#8fd6ae;--warn:#ffb35c;--red:#ff6a5e;--clk:#f5f5f3;--we:#ff6a5e;--rad:6px;--rb:4px;--font:'Saira';--num:'Saira';--ibg:#000;--itx:#f5f5f3;--iacc:#f5f5f3;--imut:#a9adb3;--alarm:#4a0009" },
-  japandi: { name: 'Japandi', font: 'Zen+Kaku+Gothic+New:wght@400;500;700&family=Shippori+Mincho:wght@500;600', v: "--acc:#7d4f33;--fill:#7d4f33;--on:#fff;--bg:#e9e1d5;--pan:#f8f4ec;--tile:#ece4d8;--btn:#e0d6c6;--line:#ddd2c2;--edge:transparent;--tx:#2e2a25;--mut:#665e53;--cy:#45633f;--warn:#97491f;--red:#ad2318;--clk:#2e2a25;--we:#a8412f;--rad:16px;--rb:12px;--font:'Zen Kaku Gothic New';--num:'Shippori Mincho';--ibg:#1f1b17;--itx:#e9dfd0;--iacc:#e6cfa8;--imut:#a99d8b;--alarm:#efb8ae" },
+  cyber: { name: 'Cyberpunk', font: 'Chakra+Petch:wght@400;500;600', v: "--acc:#f4e04d;--fill:#f4e04d;--on:#0b1217;--bg:#06090c;--pan:#0b1217;--tile:#14212a;--btn:#1a2a32;--line:#27414b;--edge:#3d6470;--tx:#e9f4f6;--mut:#9fb8c0;--cy:#5fe3ea;--warn:#f4e04d;--red:#ff5d5d;--clk:#f4e04d;--we:#ff8a8a;--rad:0px;--rb:0px;--font:'Chakra Petch';--num:'Chakra Petch';--ibg:#000;--itx:#d9e6e9;--iacc:#f4e04d;--imut:#9fb8c0;--alarm:#3a0808;--c1:#c98500;--c2:#3987e5;--land:grayscale(1) invert(1) brightness(.75)" },
+  matrix: { name: 'Punktmatrix', font: 'Doto:wght@700;900&family=Space+Grotesk:wght@400;500;600', v: "--acc:#fff;--fill:#fff;--on:#000;--bg:#000;--pan:#101010;--tile:#1c1c1c;--btn:#292929;--line:#101010;--edge:transparent;--tx:#fff;--mut:#a6a6a6;--cy:#fff;--warn:#ffc24d;--red:#ff5247;--clk:#fff;--we:#ff5247;--rad:24px;--rb:16px;--font:'Space Grotesk';--num:'Doto';--ibg:#000;--itx:#fff;--iacc:#fff;--imut:#a6a6a6;--alarm:#4a0500;--c1:#c98500;--c2:#3987e5;--land:grayscale(1) invert(1) brightness(.75)" },
+  sport: { name: 'Sportwagen', font: 'Saira:ital,wght@0,400;0,500;0,600;1,500;1,600', v: "--acc:#ff6a5e;--fill:#d5001c;--on:#fff;--bg:#0c0d0f;--pan:#16181c;--tile:#212429;--btn:#2b2f35;--line:#2b2f35;--edge:transparent;--tx:#f5f5f3;--mut:#a9adb3;--cy:#8fd6ae;--warn:#ffb35c;--red:#ff6a5e;--clk:#f5f5f3;--we:#ff6a5e;--rad:6px;--rb:4px;--font:'Saira';--num:'Saira';--ibg:#000;--itx:#f5f5f3;--iacc:#f5f5f3;--imut:#a9adb3;--alarm:#4a0009;--c1:#c98500;--c2:#3987e5;--land:grayscale(1) invert(1) brightness(.75)" },
+  japandi: { name: 'Japandi', font: 'Zen+Kaku+Gothic+New:wght@400;500;700&family=Shippori+Mincho:wght@500;600', v: "--acc:#7d4f33;--fill:#7d4f33;--on:#fff;--bg:#e9e1d5;--pan:#f8f4ec;--tile:#ece4d8;--btn:#e0d6c6;--line:#ddd2c2;--edge:transparent;--tx:#2e2a25;--mut:#665e53;--cy:#45633f;--warn:#97491f;--red:#ad2318;--clk:#2e2a25;--we:#a8412f;--rad:16px;--rb:12px;--font:'Zen Kaku Gothic New';--num:'Shippori Mincho';--ibg:#1f1b17;--itx:#e9dfd0;--iacc:#e6cfa8;--imut:#a99d8b;--alarm:#efb8ae;--c1:#b87400;--c2:#2a78d6;--land:grayscale(1) brightness(1.12)" },
 };
 const loadFont = (d) => {
   if (!DESIGNS[d] || document.getElementById(`wandpanel-font-${d}`)) return;
@@ -68,7 +94,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .clock{font-size:66px;line-height:64px;font-weight:600;color:var(--clk);font-family:var(--num),var(--font),sans-serif;font-variant-numeric:tabular-nums}
 .when{display:flex;align-items:center;gap:22px}
 .when b{display:block;font-size:22px;font-weight:600;line-height:1.2}
-.facts{display:flex;align-items:center;gap:28px}
+.facts{display:flex;align-items:center;gap:20px}
 .facts b{display:block;font-size:24px;font-weight:600;line-height:1.15}
 .menu,.tool{width:48px;height:48px;display:none;align-items:center;justify-content:center;padding:0}
 .tool{display:flex}
@@ -185,6 +211,83 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .sw .g span{height:34px;border-radius:var(--rb);background:var(--pan)}
 .sw .g span+span{background:var(--fill)}
 .sw b{font-weight:600;font-size:18px}
+/* Hinweise im Kopf */
+.notes{flex:1 1 0;min-width:0;display:flex;justify-content:center;gap:8px}
+.chip{display:flex;align-items:center;gap:10px;min-height:52px;padding:4px 14px;text-align:left;min-width:0;line-height:1.2;background:var(--btn)}
+.chip b{display:block;font-size:20px;font-weight:600}
+.chip span{min-width:0}
+.chip svg{flex:none}
+.chip.waste{background:var(--fill);color:var(--on)}
+.chip.l1,.chip.l2{color:var(--warn);box-shadow:inset 0 0 0 2px var(--warn)}
+.chip.l3,.chip.l4{background:#c21f1f;color:#fff}
+.chip.l1 small,.chip.l2 small{color:var(--tx)}
+.chip small{font-size:14px;display:block}
+.wxb{display:flex;align-items:center;gap:10px;padding:2px 12px;text-align:left;min-height:52px}
+.idle .note{font-size:5.4vw;line-height:1.1;font-weight:600;color:var(--itx)}
+/* Vollbildseiten */
+.sheet{background:var(--bg);color:var(--tx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:16px;line-height:1.35;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;overflow-y:auto}
+.sheet .mhead svg{flex:none}
+.small{font-size:14px}
+.sheet svg text{fill:var(--mut);font-size:14px;font-family:inherit}
+.sheet svg text.strong{fill:var(--tx);font-weight:600}
+.sheet svg[data-chart]{display:block;touch-action:pan-y}
+.grid{stroke:var(--btn);stroke-width:1;fill:none}
+.grid.mid{stroke:var(--mut);opacity:.5}
+.temp{fill:none;stroke:var(--c1);stroke-width:2;stroke-linejoin:round}
+.dot.temp{fill:var(--c1);stroke:var(--pan);stroke-width:2}
+.rain{fill:var(--c2)}
+.xh{stroke:var(--tx);stroke-width:1;opacity:0;pointer-events:none}
+.s1,.s2,.s3{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.s1{stroke:var(--c1)}.s2{stroke:var(--c2)}.s3{stroke:var(--mut)}
+.s1a{fill:var(--c1);opacity:.16}.s3a{fill:var(--mut);opacity:.16}
+.s1.fc{stroke-dasharray:2 6}
+.read{text-align:right;font-variant-numeric:tabular-nums}
+.keys2{display:flex;gap:18px}
+.keys2 i{display:inline-block;width:18px;height:0;border-top:3px solid var(--c1);vertical-align:middle;margin-right:8px}
+.keys2 .k2{border-color:var(--c2)}.keys2 .k3{border-top-style:dotted}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tiles b{display:block;font-size:32px;line-height:1.15;font-weight:600;font-family:var(--num),var(--font),sans-serif}
+.hint{font-size:20px;font-weight:600}
+.card{background:var(--pan);border-radius:var(--rad);padding:14px 16px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.wxgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.wxl{display:grid;gap:12px;align-content:start;min-width:0;grid-template-columns:minmax(0,1fr)}
+.wdays{display:grid;gap:4px}
+.wday{display:grid;grid-template-columns:56px 40px 38px 38px 1fr auto;white-space:nowrap;align-items:center;gap:8px;min-height:44px}
+.wday b,.wday .hi{font-weight:600;font-size:18px}
+.map{position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:var(--tile);border-radius:var(--rb)}
+.map img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.map .land{filter:var(--land)}
+.map .fr{opacity:0}
+.map span{position:absolute}
+.city{font-size:14px;font-weight:600;transform:translate(-3px,-50%);white-space:nowrap;color:var(--tx);text-shadow:0 0 3px var(--pan),0 0 3px var(--pan),0 0 5px var(--pan)}
+.city:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--tx);margin-right:5px;vertical-align:middle;box-shadow:0 0 0 1px var(--pan)}
+.home{left:50%;top:50%;width:18px;height:18px;margin:-9px;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 0 0 1px #000}
+.load{left:0;right:0;bottom:10px;text-align:center;font-weight:600;color:var(--tx)}
+.radar .row b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:140px;text-align:right}
+.radar input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--fill)}
+.radar button{width:52px;padding:0;display:flex;align-items:center;justify-content:center}
+.scale{display:flex;align-items:center;gap:10px;font-size:14px}
+.scale i{flex:1;height:8px;background:linear-gradient(90deg,#3ff,#1a9c3a,#cde000,#ff9a00,#f00,#b000b0)}
+.warnrow{background:var(--pan);border-left:6px solid var(--warn);padding:0 16px}
+.warnrow.l3,.warnrow.l4{border-color:var(--red)}
+.warnrow summary{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:48px;cursor:pointer;font-size:18px;list-style:none}
+.warnrow summary::-webkit-details-marker{display:none}
+.warnrow p{margin:0 0 12px}
+#wxwarn{display:grid;gap:8px}
+#wxwarn:empty{display:none}
+/* Gute Nacht */
+.night{background:rgba(0,0,0,.8);align-items:center;justify-content:center;padding:16px;font-family:var(--font),-apple-system,sans-serif;color:var(--tx);font-size:18px}
+.night .box{width:min(560px,100%);text-align:left;display:flex;flex-direction:column;gap:18px}
+.night h2{font-size:28px}
+.nrow{display:grid;grid-template-columns:28px 90px minmax(0,1fr);gap:14px;align-items:center;font-size:20px}
+.nrow b{font-weight:600;color:var(--tx)}
+.night .btns button{min-height:60px;font-size:18px}
+/* Design Automatik */
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{padding:0 16px;font-weight:600}
+.sw .on2{font-size:14px;color:var(--mut)}
+@media (max-width:999px){.notes{order:3;flex:1 1 100%;flex-wrap:wrap}.notes .chip{flex:1 1 auto}}
+@media (max-width:600px){.tiles{grid-template-columns:1fr 1fr}.tiles b{font-size:26px}.wrap{flex-wrap:wrap}.read{text-align:left}#wxhours .row{flex-direction:column;align-items:flex-start;gap:2px}#wxhours .read,#sobody .read{min-height:44px}.hide-s{display:none}.wxb{padding:2px 10px}}
 /* Punktmatrix */
 :host([data-design="matrix"]) .root{background-image:radial-gradient(#1f1f1f 1px,transparent 1.4px);background-size:14px 14px}
 :host([data-design="matrix"]) :is(.clock,.pv,.idle .big,.carrow b,.room .t,.two b,.facts b),.sw[data-v="matrix"] .c{font-weight:900}
@@ -235,6 +338,9 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
 .rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
 nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+.wxgrid{grid-template-columns:minmax(0,1fr) 440px;flex:1}
+.wdays{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wday{grid-template-columns:1fr;justify-items:center;gap:4px;font-size:15px;align-content:start}
 }
 main,.col,.mid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 @media (max-width:999px){.mid{order:-1}}
@@ -255,6 +361,7 @@ class WandpanelCard extends HTMLElement {
     this._todos = null;
     this._tries = 0;
     this._menuOpen = false;
+    this._probes = {};
   }
 
   static getStubConfig() { return { idle_minutes: 3 }; }
@@ -264,7 +371,7 @@ class WandpanelCard extends HTMLElement {
       throw new Error('pin: bitte 4 bis 8 Ziffern in Anführungszeichen angeben');
     }
     this._config = { idle_minutes: 3, fullscreen: true, links: {}, ...config, links: config.links || {} };
-    if (this._built) { this._applyDesign(this._savedDesign()); this._render(); }
+    if (this._built) { this._applyDesign(this._wantDesign()); this._render(); }
   }
 
   getCardSize() { return 12; }
@@ -285,7 +392,7 @@ class WandpanelCard extends HTMLElement {
     if (this._hass && !this._built) this._build();
     this._timer = setInterval(() => this._tick(), 1000);
     this._calTimer = setInterval(() => { this._loadEvents(); if (this._month) this._loadMonth(); }, 300000);
-    this._resize = () => this._renderMonth();
+    this._resize = () => { this._renderMonth(); if (this._built && this.$('weather').classList.contains('show')) this._renderWeather(); if (this._built && this.$('solar').classList.contains('show')) this._renderSolar(); };
     window.addEventListener('resize', this._resize);
     this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
     this._touch = () => { this._last = Date.now(); };
@@ -295,7 +402,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._built) this._closeCams();
+    if (this._built) { this._closeCams(); this._closeNight(); this._playRadar(false); }
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
@@ -308,7 +415,7 @@ class WandpanelCard extends HTMLElement {
 
   _build() {
     this._built = true;
-    this._applyDesign(this._savedDesign());
+    this._applyDesign(this._wantDesign());
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div id="wrap">
       <div class="root">
         <header id="head"></header>
@@ -325,12 +432,16 @@ class WandpanelCard extends HTMLElement {
       </div>
       <div class="over month" id="month" role="dialog" aria-modal="true" aria-label="Monatsansicht"><div class="mhead" id="mhead"></div><div class="mlegend" id="mlegend"></div><div class="mdow">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => `<span class="${i > 4 ? 'we' : ''}">${d}</span>`).join('')}</div><div id="mgrid"></div><div class="mday" id="mday"></div></div>
       <div class="over cams" id="cams" role="dialog" aria-modal="true" aria-label="Kameras"><div class="mhead" id="camhead"></div><div class="cgrid" id="camgrid"></div><div class="clive" id="camlive" style="display:none"></div></div>
+      <div class="over sheet" id="weather" role="dialog" aria-modal="true" aria-label="Wetter"><div class="mhead" id="wxhead"></div><div id="wxwarn"></div><div class="wxgrid"><div class="wxl"><section class="card" id="wxhours"></section><section class="card"><h2>Nächste Tage</h2><div class="wdays" id="wxdays"></div></section></div><section class="card radar" id="wxradar"></section></div><div class="mut small">Vorhersage: DWD ICON-D2 über Open-Meteo, ab dem dritten Tag ICON-EU und ICON. Radar und Warnungen: Deutscher Wetterdienst.</div></div>
+      <div class="over sheet" id="solar" role="dialog" aria-modal="true" aria-label="Solar heute"><div class="mhead" id="sohead"></div><section class="card" id="sobody"></section></div>
+      <div class="over night" id="night" role="dialog" aria-modal="true" aria-label="Gute Nacht"></div>
       <div class="over designs" id="designs" role="dialog" aria-modal="true" aria-label="Design wählen"></div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="leak" id="leak" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
+    ['pointermove', 'pointerdown'].forEach((e) => this.shadowRoot.addEventListener(e, (x) => this._probe(x), { passive: true }));
     this.$('addform').addEventListener('submit', (e) => { e.preventDefault(); this._addTodo(); });
     const dim = this.$('dim');
     dim.addEventListener('input', () => { this._dragging = true; this.$('dimlabel').lastElementChild.textContent = `Licht ${dim.value} %`; });
@@ -364,17 +475,53 @@ class WandpanelCard extends HTMLElement {
     }
   }
 
+  /* Automatik: tagsüber helles, nach Sonnenuntergang dunkles Design. Jedes Gerät merkt sich das selbst. */
+  _auto() {
+    if (!this._autoSet) {
+      let a = {}; try { a = JSON.parse(load('wandpanel-auto') || '{}') || {}; } catch (e) { /* unlesbar, dann Voreinstellung */ }
+      const c = this._config.auto_design, own = this._savedDesign();
+      this._autoSet = { on: a.on ?? (c !== false), day: DESIGNS[a.day] ? a.day : DESIGNS[(c || {}).day] ? c.day : 'japandi', night: DESIGNS[a.night] ? a.night : DESIGNS[(c || {}).night] ? c.night : own === 'japandi' ? 'cyber' : own };
+    }
+    return this._autoSet;
+  }
+
+  _phase() {
+    const s = this._hass && this._hass.states['sun.sun'];
+    if (s && !dead(s)) return s.state === 'above_horizon' ? 'day' : 'night';
+    const h = new Date().getHours();
+    return h >= 8 && h < 18 ? 'day' : 'night';
+  }
+
+  _wantDesign() { const a = this._auto(); return a.on ? a[this._phase()] : this._savedDesign(); }
+
   _openDesigns() {
     Object.keys(DESIGNS).forEach(loadFont);
-    this._put('designs', `<div class="box"><h2>Design wählen</h2><div class="swl">${Object.entries(DESIGNS).map(([k, d]) => `<button class="sw ${k === this._design ? 'cur' : ''}" data-a="setdesign" data-v="${k}" aria-pressed="${k === this._design}"><span class="c">12:30</span><span class="g"><span></span><span></span></span><b>${d.name}</b></button>`).join('')}</div><div class="mut">Gilt nur für dieses Gerät.</div><button data-a="designoff" style="font-weight:600">Schließen</button></div>`);
+    this._slot = this._phase();
+    this._renderDesigns();
     this.$('designs').classList.add('show');
+  }
+
+  _renderDesigns() {
+    const a = this._auto(), cur = a.on ? a[this._slot] : this._design;
+    const seg = (k, t) => `<button data-a="dslot" data-v="${k}" class="${this._slot === k ? 'on' : ''}" aria-pressed="${this._slot === k}">${t}: ${DESIGNS[a[k]].name}</button>`;
+    this._put('designs', `<div class="box"><div class="row"><h2>Design wählen</h2><button data-a="autodesign" class="${a.on ? 'on' : ''}" aria-pressed="${a.on}" style="padding:0 16px;font-weight:600">Automatik ${a.on ? 'an' : 'aus'}</button></div>
+      ${a.on ? `<div class="seg">${seg('day', 'Tag')}${seg('night', 'Abend')}</div>` : ''}<div class="swl">${Object.entries(DESIGNS).map(([k, d]) => `<button class="sw ${k === cur ? 'cur' : ''}" data-a="setdesign" data-v="${k}" aria-pressed="${k === cur}"><span class="c">12:30</span><span class="g"><span></span><span></span></span><b>${d.name}</b></button>`).join('')}</div><div class="mut">${a.on ? 'Wechselt bei Sonnenaufgang und Sonnenuntergang. ' : ''}Gilt nur für dieses Gerät.</div><button data-a="designoff" style="font-weight:600">${a.on ? 'Fertig' : 'Abbrechen'}</button></div>`);
   }
 
   _setDesign(d) {
     if (!DESIGNS[d]) return;
-    try { localStorage.setItem('wandpanel-design', d); } catch (e) { this._toast('Das Gerät kann die Auswahl nicht speichern.'); }
-    this._applyDesign(d);
+    const a = this._auto();
+    if (a.on) { a[this._slot] = d; this._saveAuto(); return; }
+    if (!save('wandpanel-design', d)) this._toast('Das Gerät kann die Auswahl nicht speichern.');
+    this._design = d; this._applyDesign(d);
     this.$('designs').classList.remove('show');
+    this._renderMonth();
+  }
+
+  _saveAuto() {
+    if (!save('wandpanel-auto', JSON.stringify(this._auto()))) this._toast('Das Gerät kann die Auswahl nicht speichern.');
+    this._applyDesign(this._wantDesign());
+    this._renderDesigns();
     this._renderMonth();
   }
 
@@ -529,17 +676,393 @@ class WandpanelCard extends HTMLElement {
   }
 
   _renderEnergy(S) {
-    const c = { solar: 'sensor.senec_solar_generated_power', house: 'sensor.senec_house_power', charge: 'sensor.senec_battery_charge_power', discharge: 'sensor.senec_battery_discharge_power', percent: 'sensor.senec_battery_charge_percent', grid: 'sensor.senec_grid_state_power', ...(this._config.energy || {}) };
+    const c = this._energyIds();
     const known = Object.values(c).some((id) => S[id]);
     this.$('energy').parentElement.style.display = known ? '' : 'none';
     if (!known) return;
     const kw = (w) => (w === null ? 'k. A.' : `${num(Math.abs(w) / 1000, 1)} kW`);
     const grid = this._watt(c.grid), ch = this._watt(c.charge) || 0, dis = this._watt(c.discharge) || 0;
     const pc = dead(S[c.percent]) || isNaN(S[c.percent].state) ? null : Math.max(0, Math.min(100, Number(S[c.percent].state)));
+    const hint = this._solarHint();
     const what = ch >= 50 ? `lädt ${kw(ch)}` : dis >= 50 ? `liefert ${kw(dis)}` : pc !== null && pc < 1 ? 'leer' : pc !== null && pc > 99 ? 'voll' : 'ruht';
-    this._put('energy', `<h2>Energie</h2><div class="row" style="justify-content:flex-start;align-items:baseline;gap:10px"><span class="pv ok">${kw(this._watt(c.solar))}</span><span class="mut">vom Dach</span></div>
+    this._put('energy', `<div class="row"><h2>Energie</h2><button data-a="solar" style="margin:-8px 0;padding:0 14px;font-weight:600;font-size:15px">Verlauf</button></div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:10px"><span class="pv ok">${kw(this._watt(c.solar))}</span><span class="mut">vom Dach</span></div>
       <div class="two"><div><b>${kw(this._watt(c.house))}</b><span class="mut">Haus</span></div><div><b class="${grid !== null && grid <= -50 ? 'ok' : ''}">${kw(grid)}</b><span class="mut">${grid !== null && grid <= -50 ? 'Einspeisung' : 'aus dem Netz'}</span></div></div>
-      ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}`);
+      ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}${hint ? `<div class="small ${hint.now ? 'ok' : 'mut'}">${esc(hint.short)}</div>` : ''}`);
+  }
+
+  /* ---------- Müllabfuhr ---------- */
+
+  /* Ab 15 Uhr die Abfuhr von morgen, bis 9 Uhr die von heute. */
+  _waste() {
+    if (this._config.waste === false) return null;
+    const now = new Date(), h = now.getHours();
+    if (h >= 9 && h < 15) return null;
+    const day = new Date(now); day.setHours(0, 0, 0, 0);
+    if (h >= 15) day.setDate(day.getDate() + 1);
+    const next = new Date(day); next.setDate(next.getDate() + 1);
+    const what = [...new Set((this._events || []).filter((e) => WASTE.test(e.title) && e.start >= day && e.start < next).map((e) => e.title.replace(/^\s*(müll)?abfuhr\s*:?\s*/i, '') || e.title))];
+    if (!what.length) return null;
+    const key = `${dayKey(day)} ${what.join()}`;
+    if (this._wasteOk === undefined) this._wasteOk = load('wandpanel-waste');
+    return this._wasteOk === key ? null : { key, when: h >= 15 ? 'Morgen' : 'Heute', what: what.join(' und ') };
+  }
+
+  /* ---------- Wetter: ICON-D2 über Open-Meteo, Warnungen und Radar direkt vom DWD ---------- */
+
+  _geo() {
+    const c = this._config.location || this._hass.config || {}, la = Number(c.latitude), lo = Number(c.longitude);
+    return isFinite(la) && isFinite(lo) && (la || lo) ? { la: Number(la.toFixed(2)), lo: Number(lo.toFixed(2)) } : null;
+  }
+
+  async _json(url) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+    try {
+      const r = await fetch(url, { signal: stop.signal, credentials: 'omit' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+
+  _meteo(extra) {
+    const g = this._geo(), r = { tilt: 24, azimuth: 155, ...(this._config.roof || {}) };
+    return `https://api.open-meteo.com/v1/forecast?latitude=${g.la}&longitude=${g.lo}&models=dwd_icon_seamless&timezone=${encodeURIComponent((this._hass.config || {}).time_zone || 'Europe/Berlin')}&timeformat=unixtime&tilt=${r.tilt}&azimuth=${r.azimuth - 180}&${extra}`;
+  }
+
+  async _loadWeather() {
+    if (this._config.forecast === false || !this._hass || !this._geo()) return;
+    this._wxTry = Date.now();
+    const g = this._geo();
+    const [w, a] = await Promise.allSettled([
+      this._json(this._meteo('forecast_days=7&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_gusts_10m&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,wind_gusts_10m,is_day,global_tilted_irradiance&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,sunrise,sunset')),
+      this._json(`https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=dwd:Warnungen_Gemeinden&count=20&outputFormat=application/json&propertyName=EVENT,SEVERITY,RESPONSETYPE,STATUS,ONSET,EXPIRES,HEADLINE,DESCRIPTION,INSTRUCTION&cql_filter=${encodeURIComponent(`INTERSECTS(THE_GEOM,POINT(${g.la} ${g.lo}))`)}`),
+    ]);
+    if (w.status === 'fulfilled' && w.value.hourly && w.value.daily) {
+      const { hourly: h, daily: d, current: c } = w.value;
+      this._wx = {
+        at: Date.now(), cur: c && c.temperature_2m !== null ? { temp: c.temperature_2m, feel: c.apparent_temperature, code: c.weather_code, day: c.is_day, gust: c.wind_gusts_10m } : null,
+        h: h.time.map((t, i) => ({ t: t * 1000, temp: h.temperature_2m[i], rain: h.precipitation[i], prob: h.precipitation_probability[i], code: h.weather_code[i], gust: h.wind_gusts_10m[i], day: h.is_day[i], gti: h.global_tilted_irradiance[i] })).filter((x) => x.temp !== null),
+        d: d.time.map((t, i) => ({ t: t * 1000, code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rain: d.precipitation_sum[i], prob: d.precipitation_probability_max[i], gust: d.wind_gusts_10m_max[i] })).filter((x) => x.max !== null),
+      };
+    }
+    if (a.status === 'fulfilled' && Array.isArray(a.value.features)) {
+      const seen = new Set();
+      this._alertsAt = Date.now();
+      this._alertsAll = a.value.features.map((f) => f.properties)
+        .filter((p) => p.STATUS === 'Actual' && p.RESPONSETYPE !== 'AllClear' && !seen.has(p.EVENT + p.ONSET + p.EXPIRES) && seen.add(p.EVENT + p.ONSET + p.EXPIRES))
+        .map((p) => ({ name: proper(p.EVENT), level: SEVERITY[p.SEVERITY] || 1, from: new Date(p.ONSET), to: p.EXPIRES ? new Date(p.EXPIRES) : null, text: p.DESCRIPTION || p.HEADLINE || '', advice: p.INSTRUCTION || '' }));
+    }
+    this._render();
+    if (this.$('weather').classList.contains('show')) this._renderWeather();
+  }
+
+  /* Gültige und in den nächsten 12 Stunden beginnende Warnungen. Ältere Abfragen als 2 Stunden zählen nicht mehr. */
+  _alerts() {
+    const now = Date.now();
+    if (!this._alertsAt || now - this._alertsAt > 7200000) return [];
+    return this._alertsAll.filter((a) => (!a.to || a.to > now) && a.from - now < 43200000).sort((a, b) => b.level - a.level || a.from - b.from);
+  }
+
+  _alertTime(a) {
+    const now = new Date(), day = (d) => (dayKey(d) === dayKey(now) ? '' : `${d.toLocaleDateString('de-DE', { weekday: 'short' })} `);
+    if (a.from > now) return `ab ${day(a.from)}${hhmm(a.from)}`;
+    return a.to ? `bis ${day(a.to)}${hhmm(a.to)}` : '';
+  }
+
+  /* Aktueller Wert: ICON-D2, sonst die Wetterquelle von Home Assistant. */
+  _now() {
+    const wx = this._wx;
+    if (wx && wx.cur && Date.now() - wx.at < 7200000) return { temp: wx.cur.temp, text: wmo(wx.cur.code, wx.cur.day), icon: wxIcon(wx.cur.code, wx.cur.day, 34) };
+    const w = this._hass.states[this._pick('weather', 'weather')];
+    return w && !dead(w) ? { temp: w.attributes.temperature, text: WEATHER[w.state] || w.state, icon: '' } : null;
+  }
+
+  _openWeather() {
+    this._sheet('weather');
+    this._renderWeather();
+    this._startRadar();
+    if (!this._wx || Date.now() - this._wx.at > 300000) this._loadWeather();
+  }
+
+  _renderWeather() {
+    const wx = this._wx, n = this._now(), al = this._alerts();
+    this._put('wxhead', `${n ? n.icon : ''}<h2>${n ? `${num(n.temp, 1)}° ${esc(n.text)}` : 'Wetter'}</h2>${wx ? `<span class="mut hide-s">Stand ${hhmm(new Date(wx.at))}</span>` : ''}<button data-a="sheetoff">Schließen</button>`);
+    this._put('wxwarn', al.map((a) => `<details class="warnrow l${a.level}"${al.length === 1 && a.level > 2 ? ' open' : ''}><summary><b>${esc(a.name)}</b><span>${esc(this._alertTime(a))}</span></summary><p>${esc(a.text)} ${esc(a.advice)}</p></details>`).join(''));
+    if (!wx) { this._put('wxhours', '<div class="mut" style="padding:24px 0">Wetterdaten werden geladen. Kommt nichts, ist gerade keine Verbindung zu Open-Meteo möglich.</div>'); this._put('wxdays', ''); return; }
+    const today = dayKey(new Date());
+    this._put('wxdays', wx.d.filter((d) => dayKey(new Date(d.t)) >= today).slice(0, 7).map((d) => `<div class="wday"><b>${dayKey(new Date(d.t)) === today ? 'Heute' : new Date(d.t).toLocaleDateString('de-DE', { weekday: 'short' })}</b>${wxIcon(d.code, 1, 34)}<span class="hi">${num(d.max, 0)}°</span><span class="mut">${num(d.min, 0)}°</span><span class="mut">${d.rain >= 0.1 ? `${num(d.rain, d.rain < 10 ? 1 : 0)} mm` : 'trocken'}</span><span class="${d.gust >= 60 ? 'warn' : 'mut'}">${d.gust >= 45 ? `Böen ${num(d.gust, 0)}` : ''}</span></div>`).join(''));
+    this._chartHours();
+  }
+
+  /* 48 Stunden: oben Temperatur, darunter Regen. Zwei Diagramme mit gemeinsamer Zeitachse. */
+  _chartHours() {
+    const el = this.$('wxhours'), now = Date.now(), W = Math.max(280, el.clientWidth - 32), H = window.innerWidth >= 1000 ? Math.max(250, Math.min(400, window.innerHeight - 456 - 56 * this._alerts().length)) : 250, L = 34, R = 10;
+    const pts = this._wx.h.filter((x) => x.t > now - 3600000 && x.t <= now + 48 * 3600000);
+    if (pts.length < 3) return;
+    const t0 = pts[0].t, t1 = pts[pts.length - 1].t, X = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+    const T = pts.map((p) => p.temp), step = [2, 5, 10].find((q) => (Math.max(...T) - Math.min(...T)) / q <= 4) || 20;
+    const lo = Math.floor(Math.min(...T) / step) * step, hi = Math.max(lo + step, Math.ceil(Math.max(...T) / step) * step);
+    const G = H - 24, F = G - 54, K = F - 30;
+    const Y = (v) => K - ((v - lo) / (hi - lo)) * (K - 46), rm = [2, 5, 10, 20, 50].find((m) => m >= Math.max(...pts.map((p) => p.rain || 0))) || 100;
+    const RY = (v) => G - (v / rm) * 54, bw = Math.max(2, ((W - L - R) / (pts.length - 1)) - 2), out = [];
+    for (let v = lo; v <= hi; v += step) out.push(`<path class="grid" d="M${L} ${Y(v)}H${W - R}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}°</text>`);
+    out.push(`<path class="grid" d="M${L} ${G}H${W - R}M${L} ${F}H${W - R}"/><text x="${L - 6}" y="${G + 4}" text-anchor="end">0</text><text x="${L - 6}" y="${F + 4}" text-anchor="end">${rm}</text>`);
+    const every = W > 520 ? 3 : 6;
+    let first = true;
+    for (const p of pts) {
+      const d = new Date(p.t), h = d.getHours();
+      if (h === 0) out.push(`<path class="grid mid" d="M${X(p.t)} 38V${G}"/>`);
+      if (h % (W > 520 ? 6 : 12) === 0 && X(p.t) < W - 24) out.push(`<text x="${X(p.t)}" y="${H - 6}" text-anchor="middle" ${h === 0 ? 'class="strong"' : ''}>${h === 0 ? d.toLocaleDateString('de-DE', { weekday: 'short' }) : h}</text>`);
+      if (h % every === 0 && X(p.t) > L + 10 && X(p.t) < W - 14) out.push(`<g transform="translate(${X(p.t) - 11} 4)">${wxIcon(p.code, p.day, 22)}</g>`);
+      if (!first && p.rain > 0) { const y = Math.min(RY(p.rain), G - 2); out.push(`<path class="rain" d="${bar(X(p.t - 3600000) + 1, y, bw, G - y)}"/>`); }
+      first = false;
+    }
+    out.push(`<path class="temp" d="${line(pts.map((p) => [X(p.t), Y(p.temp)]))}"/>`);
+    const best = pts.slice(1, -1).reduce((a, p) => (p.temp > a.temp ? p : a), pts[1]);
+    out.push(`<circle class="dot temp" cx="${X(best.t)}" cy="${Y(best.temp)}" r="4.5"/><text class="strong" x="${Math.min(W - 24, Math.max(L + 14, X(best.t)))}" y="${Y(best.temp) - 9}" text-anchor="middle">${num(best.temp, 0)}°</text>`);
+    const say = (p) => `${new Date(p.t).toLocaleDateString('de-DE', { weekday: 'short' })} ${hhmm(new Date(p.t))}: ${num(p.temp, 1)}°, ${wmo(p.code, p.day)}, ${num(p.rain || 0, 1)} mm${p.prob === null || p.prob === undefined ? '' : ` (${num(p.prob, 0)} %)`}, Böen ${num(p.gust || 0, 0)} km/h`;
+    this._probes.wxhours = { xs: pts.map((p) => X(p.t)), say: (i) => say(pts[i]), idle: 'Temperatur in °C, Regen in mm pro Stunde' };
+    this._put('wxhours', `<div class="row"><h2>48 Stunden</h2><span class="read mut">${this._probes.wxhours.idle}</span></div><svg data-chart="wxhours" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf von Temperatur und Regen">${out.join('')}<path class="xh" d="M0 38V${G}"/></svg>`);
+  }
+
+  /* Regenradar des DWD: eine Stunde zurück, zwei Stunden Vorhersage. */
+  _startRadar() {
+    const g = this._geo();
+    if (!g) { this.$('wxradar').style.display = 'none'; return; }
+    const base = Math.floor((Date.now() - 300000) / 300000) * 300000;
+    if (this._radarBase === base && this._html.wxradar) return;
+    this._radarBase = base;
+    const m = (la, lo) => [lo * 111319.49, Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360)) * 6378137];
+    const [cx, cy] = m(g.la, g.lo), r = 110000 / Math.cos((g.la * Math.PI) / 180), box = [cx - r, cy - r, cx + r, cy + r].map(Math.round).join();
+    const wms = (layer, time) => `https://maps.dwd.de/geoserver/dwd/wms?service=WMS&amp;version=1.1.1&amp;request=GetMap&amp;styles=&amp;format=image/png&amp;transparent=true&amp;srs=EPSG:3857&amp;width=600&amp;height=600&amp;bbox=${box}&amp;layers=dwd:${layer}${time ? `&amp;time=${new Date(time).toISOString().slice(0, 19)}.000Z` : ''}`;
+    this._frames = []; for (let i = -4; i <= 8; i++) this._frames.push(base + i * 900000);
+    const place = CITIES.map(([n, la, lo]) => { const [x, y] = m(la, lo); return [n, 50 + ((x - cx) / r) * 50, 50 - ((y - cy) / r) * 50]; })
+      .filter(([, x, y]) => x > 3 && x < 88 && y > 4 && y < 96 && Math.hypot(x - 50, y - 50) > 7);
+    this._put('wxradar', `<div class="map"><img class="land" alt="" src="${wms('Warngebiete_Kreise')}">${this._frames.map((t, i) => `<img class="fr" data-i="${i}" alt="" src="${wms('Radar_wn-product_1x1km_ger', t)}">`).join('')}
+      ${place.map(([n, x, y]) => `<span class="city" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">${n}</span>`).join('')}<span class="home" aria-label="Zuhause"></span><span class="load">Radar lädt</span></div>
+      <div class="row"><button data-a="play" id="wxplay" aria-label="Radar abspielen"></button><input id="wxslide" type="range" min="0" max="${this._frames.length - 1}" value="4" aria-label="Zeitpunkt des Radarbilds"><b id="wxtime"></b></div>
+      <div class="scale mut"><span>leicht</span><i></i><span>stark</span></div>`);
+    const root = this.$('wxradar');
+    this._bad = new Set();
+    root.querySelectorAll('.fr').forEach((im) => {
+      im.addEventListener('load', () => { im.dataset.ok = '1'; if (Number(im.dataset.i) === this._frame) this._showFrame(this._frame); });
+      im.addEventListener('error', () => { this._bad.add(Number(im.dataset.i)); if (Number(im.dataset.i) === this._frame) this._showFrame(this._frame); });
+    });
+    root.querySelector('#wxslide').addEventListener('input', (e) => { this._playRadar(false); this._showFrame(Number(e.target.value)); });
+    this._showFrame(4);
+    this._playRadar(false);
+  }
+
+  _showFrame(i) {
+    this._frame = i;
+    const root = this.$('wxradar'), mine = root.querySelector(`.fr[data-i="${i}"]`);
+    if (!mine) return;
+    root.querySelectorAll('.fr').forEach((im) => { im.style.opacity = im === mine && im.dataset.ok ? 1 : 0; });
+    const load = root.querySelector('.load');
+    load.style.display = mine.dataset.ok ? 'none' : '';
+    load.textContent = this._bad.has(i) ? 'Kein Radarbild für diese Zeit' : 'Radar lädt';
+    this.$('wxslide').value = i;
+    const min = Math.round((this._frames[i] - this._radarBase) / 60000);
+    this.$('wxtime').textContent = `${hhmm(new Date(this._frames[i]))} ${min > 0 ? 'Vorhersage' : min ? 'gemessen' : 'aktuell'}`;
+  }
+
+  _playRadar(on) {
+    clearTimeout(this._radarTimer);
+    this._playing = on;
+    const b = this.$('wxplay');
+    if (b) b.innerHTML = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="${on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4l13 8-13 8z'}"/></svg>`;
+    if (!on) return;
+    const next = () => {
+      let i = (this._frame + 1) % this._frames.length;
+      while (this._bad.has(i) && i) i = (i + 1) % this._frames.length;
+      this._showFrame(i);
+      this._radarTimer = setTimeout(next, i === this._frames.length - 1 ? 1600 : 450);
+    };
+    this._radarTimer = setTimeout(next, 200);
+  }
+
+  /* ---------- Solar: Tagesverlauf und Prognose ---------- */
+
+  _energyIds() {
+    return { solar: 'sensor.senec_solar_generated_power', house: 'sensor.senec_house_power', charge: 'sensor.senec_battery_charge_power', discharge: 'sensor.senec_battery_discharge_power', percent: 'sensor.senec_battery_charge_percent', grid: 'sensor.senec_grid_state_power', ...(this._config.energy || {}) };
+  }
+
+  _stats(ids, from, period) {
+    return this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: from.toISOString(), period, statistic_ids: ids, types: ['mean'], units: { power: 'kW' } });
+  }
+
+  /* Eicht die Prognose an den letzten 14 Tagen und bestimmt den üblichen Hausverbrauch je Stunde. */
+  async _loadSolarBase() {
+    const c = this._energyIds();
+    if (!this._hass.states[c.solar] || !this._geo() || this._config.forecast === false) return;
+    this._baseTry = Date.now();
+    const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - 14);
+    const [st, past] = await Promise.allSettled([this._stats([c.solar, c.house], from, 'hour'), this._json(this._meteo('past_days=14&forecast_days=1&hourly=global_tilted_irradiance'))]);
+    if (st.status !== 'fulfilled') return;
+    const made = new Map((st.value[c.solar] || []).map((x) => [Number(new Date(x.start)), x.mean]));
+    const kwp = Number(this._config.solar_kwp) || 10;
+    this._factor = { k: kwp * 0.85, own: false, kwp };
+    if (past.status === 'fulfilled' && past.value.hourly) {
+      let e = 0, sun = 0;
+      past.value.hourly.time.forEach((t, i) => {
+        const g = past.value.hourly.global_tilted_irradiance[i], m = made.get((t - 3600) * 1000);
+        if (g > 20 && m !== undefined && m !== null && t * 1000 <= Date.now()) { e += m; sun += g / 1000; }
+      });
+      if (sun >= 0.4 && e > 0) this._factor = { k: Math.max(0.5, Math.min(30, e / sun)), own: true, kwp };
+    }
+    const week = Date.now() - 7 * 864e5, by = Array.from({ length: 24 }, () => []), all = [];
+    for (const x of st.value[c.house] || []) { const d = new Date(x.start); if (x.mean !== null && Number(d) > week) { by[d.getHours()].push(x.mean); all.push(x.mean); } }
+    const mid = (a) => (a.length ? [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)] : null);
+    this._usual = by.map((a) => (a.length >= 3 ? mid(a) : mid(all) ?? 0.6));
+    this._renderEnergy(this._hass.states);
+    if (this.$('solar').classList.contains('show')) this._renderSolar();
+  }
+
+  /* Stundenwerte in kW. Open-Meteo nennt jeweils das Mittel der Stunde davor. */
+  _forecast() {
+    if (!this._wx || !this._factor || !this._usual) return [];
+    return this._wx.h.filter((x) => x.gti !== null && x.gti !== undefined).map((x) => { const t = x.t - 3600000, d = new Date(t); const p = (x.gti / 1000) * this._factor.k; return { t, end: x.t, kw: p, over: p - this._usual[d.getHours()] }; });
+  }
+
+  _window(list) {
+    let best = null, cur = null;
+    for (const x of list) {
+      if (x.over >= 1) { cur = cur && cur.end === x.t ? cur : { t: x.t, end: x.t, sum: 0, high: 0 }; cur.end = x.end; cur.sum += x.over; if (x.over >= 4.2) cur.high += 1; if (!best || cur.sum > best.sum) best = cur; } else cur = null;
+    }
+    return best;
+  }
+
+  _solarHint() {
+    const c = this._energyIds(), now = Date.now(), f = this._forecast();
+    const pv = this._watt(c.solar), house = this._watt(c.house), over = pv !== null && house !== null ? pv - house : 0;
+    if (over >= 4200) return { now: true, short: 'Jetzt viel Überschuss', long: 'Jetzt viel Überschuss. Guter Moment für Waschmaschine und Auto.' };
+    if (over >= 1000) return { now: true, short: 'Jetzt Überschuss', long: 'Jetzt Überschuss. Guter Moment für die Waschmaschine.' };
+    if (!f.length) return null;
+    const day = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return Number(d); };
+    const h = (t) => new Date(t).getHours() || 24;
+    const tell = (w, name) => ({ short: `${name} ${w.t > now ? `${new Date(w.t).getHours()} ` : ''}bis ${h(w.end)} Uhr Überschuss`, long: `${name} ${w.t > now ? `von etwa ${new Date(w.t).getHours()} ` : ''}bis ${w.t > now ? '' : 'etwa '}${h(w.end)} Uhr Überschuss erwartet. Gut für die Waschmaschine${w.high >= 2 ? ' und zum Laden des Autos' : ''}.` });
+    const a = this._window(f.filter((x) => x.end > now && x.t < day(1))), b = this._window(f.filter((x) => x.t >= day(1) && x.t < day(2)));
+    if (a) return tell(a, 'Heute');
+    if (b) return tell(b, 'Morgen');
+    return { none: true, short: 'Heute und morgen kaum Überschuss', long: 'Heute und morgen kaum Überschuss erwartet. Warten lohnt sich nicht.' };
+  }
+
+  async _loadSolar() {
+    const c = this._energyIds(), from = new Date(); from.setHours(0, 0, 0, 0);
+    try {
+      const st = await this._stats([c.solar, c.house, c.percent], from, '5minute');
+      const list = (id) => (st[id] || []).filter((x) => x.mean !== null && x.mean !== undefined).map((x) => ({ t: Number(new Date(x.start)) + 150000, v: Math.max(0, x.mean) }));
+      this._solar = { solar: list(c.solar), house: list(c.house), bat: list(c.percent), at: Date.now() };
+      this._solarBad = false;
+    } catch (e) { this._solarBad = true; }
+    if (this.$('solar').classList.contains('show')) this._renderSolar();
+  }
+
+  _openSolar() { this._sheet('solar'); this._renderSolar(); this._loadSolar(); if (!this._baseTry || Date.now() - this._baseTry > 600000) this._loadSolarBase(); }
+
+  _renderSolar() {
+    const s = this._solar, f = this._forecast(), hint = this._solarHint();
+    this._put('sohead', '<h2>Solar heute</h2><button data-a="sheetoff">Schließen</button>');
+    if (!s) { this._put('sobody', `<div class="mut">${this._solarBad ? 'Der Verlauf ist gerade nicht abrufbar.' : 'Verlauf wird geladen.'}</div>`); return; }
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const d1 = new Date(d0); d1.setDate(d1.getDate() + 1); const d2 = new Date(d1); d2.setDate(d2.getDate() + 1);
+    const now = Date.now(), kwh = (l) => l.reduce((a, x) => a + x.v / 12, 0), made = kwh(s.solar);
+    const rest = f.filter((x) => x.end > now && x.t < d1).reduce((a, x) => a + x.kw * Math.min(1, (x.end - now) / 3600000), 0);
+    const next = f.filter((x) => x.t >= d1 && x.t < d2).reduce((a, x) => a + x.kw, 0);
+    const tile = (v, t) => `<div><b>${v}</b><span class="mut">${t}</span></div>`;
+    const W = Math.max(280, this.$('sobody').clientWidth - 32), L = 34, R = 12, X = (t) => L + ((t - d0) / (d1 - d0)) * (W - L - R), H = window.innerWidth < 1000 ? 230 : Math.max(200, Math.min(420, window.innerHeight - 415)), B = H - 24;
+    const fc = f.filter((x, i, l) => x.end > now && x.t < d1 && (x.kw > 0 || (l[i - 1] || {}).kw > 0 || (l[i + 1] || {}).kw > 0)).map((x) => [Math.max(now, x.t + 1800000), x.kw]);
+    const top = [1, 2, 4, 6, 8, 10, 12, 16, 20, 30].find((m) => m >= Math.max(0.8, ...s.solar.map((x) => x.v), ...s.house.map((x) => x.v), ...fc.map((x) => x[1]))) || 40;
+    const Y = (v) => B - (v / top) * (B - 12), Z = (v) => 86 - (v / 100) * 74;
+    const hours = (y) => [0, 6, 12, 18, 24].map((h) => { const x = X(Number(d0) + h * 3600000); return `<text x="${x}" y="${y}" text-anchor="${h === 24 ? 'end' : 'middle'}">${h}</text>`; }).join('');
+    const grid = [0, 0.5, 1].map((q) => `<path class="grid" d="M${L} ${Y(top * q)}H${W - R}"/><text x="${L - 6}" y="${Y(top * q) + 4}" text-anchor="end">${num(top * q, top === 1 && q === 0.5 ? 1 : 0)}</text>`).join('');
+    const sp = s.solar.map((x) => [X(x.t), Y(x.v)]), hp = s.house.map((x) => [X(x.t), Y(x.v)]), bp = s.bat.map((x) => [X(x.t), Z(Math.min(100, x.v))]);
+    const area = (p, y) => (p.length > 1 ? `${line(p)}L${p[p.length - 1][0].toFixed(1)} ${y}L${p[0][0].toFixed(1)} ${y}Z` : '');
+    const near = (l, t) => { const x = l.reduce((a, y) => (!a || Math.abs(y.t - t) < Math.abs(a.t - t) ? y : a), null); return x && Math.abs(x.t - t) < 900000 ? x.v : null; };
+    const ts = [...s.solar.map((x) => x.t), ...f.filter((x) => x.t > now && x.t < d1).map((x) => x.t + 1800000)];
+    const say = (i) => { const t = ts[i]; if (t > now) { const x = f.find((y) => y.t <= t && y.end > t); return `${hhmm(new Date(t))}: etwa ${num(x ? x.kw : 0, 1)} kW erwartet`; } const h = near(s.house, t), b = near(s.bat, t); return `${hhmm(new Date(t))}: Dach ${num(near(s.solar, t) || 0, 1)} kW, Haus ${h === null ? 'k. A.' : `${num(h, 1)} kW`}, Speicher ${b === null ? 'k. A.' : `${num(b, 0)} %`}`; };
+    this._probes.sobody = { xs: ts.map(X), say, idle: 'Leistung in kW' };
+    this._put('sobody', `<div class="tiles">${tile(`${num(made, 1)} kWh`, 'Ertrag bisher')}${tile(`${num(kwh(s.house), 1)} kWh`, 'Verbrauch bisher')}${f.length ? tile(`${num(made + rest, 0)} kWh`, 'Ertrag heute erwartet') + tile(`${num(next, 0)} kWh`, 'Ertrag morgen erwartet') : ''}</div>
+      ${hint ? `<div class="hint ${hint.none ? '' : 'ok'}">${esc(hint.long)}</div>` : ''}
+      <div class="row wrap"><div class="keys2"><span><i class="k1"></i>Dach</span><span><i class="k2"></i>Haus</span>${fc.length > 1 ? '<span><i class="k3"></i>Prognose Dach</span>' : ''}</div><span class="read mut">Leistung in kW</span></div>
+      <svg data-chart="sobody" width="${W}" height="${H + 100}" viewBox="0 0 ${W} ${H + 100}" role="img" aria-label="Tagesverlauf von Ertrag, Verbrauch und Speicher">${grid}${hours(H - 6)}
+      <path class="s1a" d="${area(sp, B)}"/>${fc.length > 1 ? `<path class="s1 fc" d="${line(fc.map((x) => [X(x[0]), Y(x[1])]))}"/>` : ''}<path class="s2" d="${line(hp)}"/><path class="s1" d="${line(sp)}"/>
+      <g transform="translate(0 ${H + 4})"><path class="grid" d="M${L} 12H${W - R}M${L} 86H${W - R}"/><text x="${L - 6}" y="16" text-anchor="end">100</text><text x="${L - 6}" y="90" text-anchor="end">0</text><text class="strong" x="${L + 6}" y="30">Speicher in %</text><path class="s3a" d="${area(bp, 86)}"/><path class="s3" d="${line(bp)}"/></g>
+      <path class="xh" d="M0 12V${H + 90}"/></svg>
+      ${f.length ? `<div class="mut small">Prognose ist eine Schätzung aus der Sonnenstrahlung von ICON-D2. ${this._factor.own ? 'Sie ist an deinen bisherigen Erträgen geeicht.' : `Bis genug Messwerte da sind, rechnet sie mit angenommenen ${num(this._factor.kwp, 0)} kWp.`}</div>` : ''}`);
+  }
+
+  /* ---------- Gute Nacht ---------- */
+
+  /* Erst die Haustür prüfen, dann Licht aus und Alarm auf Nacht. So löst der Weg zur Tür nichts aus. */
+  _goodNight() {
+    const lock = this._hass.states[this._lockId];
+    this._night = { step: 'check' };
+    if (!lock || lock.state === 'locked') this._runNight(); else this._renderNight();
+    this.$('night').classList.add('show');
+  }
+
+  _runNight() {
+    const rooms = (this._all || []).filter((r) => r.on), ids = [...new Set(rooms.flatMap((r) => r.targets))], al = this._hass.states[this._alarmId];
+    this._night = { step: 'done', at: Date.now(), alarm: 'none' };
+    if (ids.length) this._call('light', 'turn_off', { entity_id: ids });
+    if (al) {
+      if (dead(al)) this._night.alarm = 'dead';
+      else if (al.state !== 'disarmed') this._night.alarm = 'wait';
+      else if (!((al.attributes.supported_features || 0) & 4)) this._night.alarm = 'no';
+      else if (!this._config.pin) this._night.alarm = 'pin';
+      else { this._night.alarm = 'wait'; this._call('alarm_control_panel', 'alarm_arm_night', this._withCode(this._alarmId)); }
+    }
+    this._renderNight();
+    clearInterval(this._nightTimer);
+    this._nightTimer = setInterval(() => {
+      if (!this._night) { clearInterval(this._nightTimer); return; }
+      const good = this._renderNight();
+      if (good && Date.now() - this._night.at > 6000) { this._closeNight(); this._setIdle(true); }
+    }, 1000);
+  }
+
+  _closeNight() { this._night = null; clearInterval(this._nightTimer); this.$('night').classList.remove('show'); }
+
+  _renderNight() {
+    const n = this._night;
+    if (!n) return false;
+    const S = this._hass.states, lock = S[this._lockId], al = S[this._alarmId], rows = [];
+    const row = (ok, name, text) => { rows.push(ok); return `<div class="nrow ${ok === true ? 'ok' : ok === false ? 'bad' : 'mut'}"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="${ok === true ? 'M4 12.5l5.5 5.5L20 7' : ok === false ? 'M12 4v10M12 18v1.5' : 'M5 12h.5M12 12h.5M19 12h.5'}"/></svg><b>${esc(name)}</b><span>${esc(text)}</span></div>`; };
+    const door = lock ? row(lock.state === 'locked' ? true : ['locking'].includes(lock.state) ? null : false, 'Haustür', dead(lock) ? 'Nicht erreichbar, bitte selbst prüfen' : LOCK[lock.state] || lock.state) : '';
+    const open = this._doors().filter((id) => S[id].state === 'on' && this._platform(id) !== 'nuki_ng');
+    const wins = open.length ? row(false, 'Offen', open.map((id) => this._place(id)).join(', ')) : '';
+    let html;
+    if (n.step === 'check') {
+      const ok = lock && lock.state === 'locked';
+      html = `<h2>${ok ? 'Haustür ist jetzt zu' : dead(lock) ? 'Haustür nicht erreichbar' : 'Haustür ist nicht abgeschlossen'}</h2>${door}${wins}<div class="mut">Licht und Alarm sind noch unverändert.</div><div class="btns"><button data-a="nightoff">Abbrechen</button><button class="on" data-a="nightgo">${ok ? 'Gute Nacht' : 'Trotzdem Gute Nacht'}</button></div>`;
+    } else {
+      const late = Date.now() - n.at > 15000, lit = (this._all || []).filter((r) => r.on && !r.zone);
+      const light = row(!lit.length ? true : late ? false : null, 'Licht', !lit.length ? 'Alles aus' : late ? `Noch an: ${lit.map((r) => r.name).join(', ')}` : 'Geht aus');
+      let alarm = '';
+      if (n.alarm === 'dead') alarm = row(false, 'Alarm', 'Nicht erreichbar');
+      else if (n.alarm === 'no') alarm = row(false, 'Alarm', 'Nachtmodus nicht verfügbar');
+      else if (n.alarm === 'pin') alarm = row(false, 'Alarm', 'Erst eine PIN festlegen');
+      else if (n.alarm === 'wait') { const armed = al && /^armed|^arming/.test(al.state); alarm = row(armed ? true : late ? false : null, 'Alarm', armed ? ALARM[al.state] : late ? 'Ist nicht scharf geworden' : 'Wird scharf'); }
+      html = `<h2>Gute Nacht</h2>${light}${alarm}${door}${wins}<div class="btns"><button data-a="nightoff">Schließen</button></div>`;
+    }
+    this._put('night', `<div class="box">${html}</div>`);
+    return n.step === 'done' && rows.every((x) => x === true);
+  }
+
+  /* ---------- Vollbildseiten Wetter und Solar ---------- */
+
+  _sheet(id) { for (const x of ['weather', 'solar']) this.$(x).classList.toggle('show', x === id); if (id !== 'weather') this._playRadar(false); }
+
+  /* Wert unter dem Finger oder der Maus anzeigen. */
+  _probe(ev) {
+    const svg = ev.composedPath().find((n) => n.dataset && n.dataset.chart), id = svg && svg.dataset.chart, p = id && this._probes[id];
+    if (this._probeOn && this._probeOn !== id) { const old = this.$(this._probeOn); const r = old && old.querySelector('.read'), x = old && old.querySelector('.xh'); if (r) r.textContent = this._probes[this._probeOn].idle; if (x) x.style.opacity = 0; }
+    this._probeOn = id || null;
+    if (!p || !p.xs.length) return;
+    const x = ev.clientX - svg.getBoundingClientRect().left;
+    let i = 0; p.xs.forEach((v, k) => { if (Math.abs(v - x) < Math.abs(p.xs[i] - x)) i = k; });
+    const xh = svg.querySelector('.xh');
+    xh.setAttribute('transform', `translate(${p.xs[i].toFixed(1)} 0)`); xh.style.opacity = 1;
+    this.$(id).querySelector('.read').textContent = p.say(i);
   }
 
   /* Auto und Wallbox: Werte aus SENEC (Wallbox) und VW Group EU Data Act oder Volkswagen Connect (Auto, nur lesend). */
@@ -616,7 +1139,7 @@ class WandpanelCard extends HTMLElement {
     return this._ids('scene').filter((id) => {
       const a = S[id].attributes;
       return a.group_name ? a.group_name === room.name : this._area(id) === room.id;
-    }).slice(0, 4).map((id) => {
+    }).slice(0, 3).map((id) => {
       const a = S[id].attributes;
       let name = a.name || a.friendly_name || id;
       if (name.startsWith(room.name + ' ')) name = name.slice(room.name.length + 1);
@@ -662,7 +1185,7 @@ class WandpanelCard extends HTMLElement {
       this.$('dim').disabled = !sel || sel.dead;
     }
     this._put('nav', this._scenes(sel).map((s) => `<button data-a="scene" data-v="${esc(s.id)}"><span class="cut" style="display:block">${esc(s.name)}</span></button>`).join('')
-      + '<button data-a="alloff">Alles aus</button><button data-a="idle">Ruhemodus</button>');
+      + '<button data-a="alloff">Alles aus</button><button data-a="night">Gute Nacht</button><button data-a="idle">Ruhemodus</button>');
     const cals = (this._config.calendars || this._ids('calendar')).join();
     if (cals && cals !== this._calKey) { this._calKey = cals; this._loadEvents(); }
     this._subscribeTodo(false);
@@ -674,20 +1197,17 @@ class WandpanelCard extends HTMLElement {
     this._renderLeak(S);
     this._renderAlarm(S);
     this._renderLock(S);
+    this._renderNight();
     this._tick();
   }
 
   _renderHead(rooms) {
     const S = this._hass.states;
     const now = new Date();
-    const w = S[this._pick('weather', 'weather')];
+    const w = this._now(), waste = this._waste(), al = this._alerts();
     const lit = rooms.filter((r) => r.on && !r.zone).length;
     const facts = [];
-    if (w && !dead(w)) {
-      const t = w.attributes.temperature;
-      facts.push([t === undefined ? '' : `${num(t, 0)} °C`, WEATHER[w.state] || w.state]);
-    }
-    facts.push([lit, lit === 1 ? 'Raum beleuchtet' : 'Räume beleuchtet']);
+    facts.push([lit ? `${lit} ${lit === 1 ? 'Raum' : 'Räume'}` : 'Aus', lit ? 'beleuchtet' : 'Licht']);
     if ((this._heat() || {}).fault) facts.push(['Störung', 'Heizung']);
     const doors = this._doors();
     if (doors.length) {
@@ -695,7 +1215,8 @@ class WandpanelCard extends HTMLElement {
       facts.push([open ? `${open} offen` : 'Alles zu', 'Türen und Fenster']);
     }
     this._put('head', `<div class="when"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
-      <div class="facts">${facts.map((f) => `<div><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
+      ${waste || al.length ? `<div class="notes">${waste ? `<button class="chip waste" data-a="wasteok" aria-label="${esc(`${waste.when}: ${waste.what}. Tippen zum Ausblenden`)}"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span><b class="cut">${waste.when}: ${esc(waste.what)}</b></span></button>` : ''}${al.length ? `<button class="chip l${al[0].level}" data-a="weather"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L22 20.5H2zM12 10v5M12 17.5v.5"/></svg><span><b class="cut">${esc(al[0].name)}</b><small class="cut">${esc(this._alertTime(al[0]))}${al.length > 1 ? `, ${al.length - 1} weitere` : ''}</small></span></button>` : ''}</div>` : ''}
+      <div class="facts">${w ? `<button class="wxb" data-a="weather" aria-label="Wetter öffnen">${w.icon}<span><b>${w.temp === undefined ? '' : `${num(w.temp, 0)} °C`}</b><span class="mut">${esc(w.text)}</span></span></button>` : ''}${facts.map((f) => `<div><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
       <div class="tools"><button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
   }
 
@@ -773,9 +1294,10 @@ class WandpanelCard extends HTMLElement {
         html += `<div class="btns">${[[1, 'home', 'Zuhause'], [4, 'night', 'Nacht'], [2, 'away', 'Weg']].filter((x) => f & x[0]).map((x) => `<button data-a="arm" data-v="${x[1]}">${x[2]}</button>`).join('')}</div>`;
       } else html += '<div class="btns"><button data-a="disarm">Unscharf schalten</button></div>';
     }
+    let lists = '';
     const leaks = this._leaks();
     if (leaks.length) {
-      html += `<div style="margin-top:8px">${leaks.map((i) => {
+      lists += `<div>${leaks.map((i) => {
         const st2 = S[i], [c, t] = dead(st2) ? ['bad', 'Keine Verbindung'] : st2.state === 'on' ? ['bad', 'NASS'] : ['mut', 'Trocken'];
         return `<div class="row" style="padding:3px 0"><span class="cut">${esc(this._place(i))}</span><span class="${c}">${t}</span></div>`;
       }).join('')}</div>`;
@@ -783,12 +1305,12 @@ class WandpanelCard extends HTMLElement {
     const moves = this._ids('binary_sensor').filter((i) => ['motion', 'occupancy', 'presence'].includes(S[i].attributes.device_class) && !dead(S[i]))
       .sort((a, b) => (S[b].state === 'on') - (S[a].state === 'on') || new Date(S[b].last_changed) - new Date(S[a].last_changed));
     if (moves.length) {
-      html += `<div class="scroll"><div class="mut" style="margin-bottom:4px">Bewegung</div>${moves.slice(0, 5).map((i) => {
+      lists += `<div><div class="mut" style="margin:6px 0 4px">Bewegung</div>${moves.slice(0, 5).map((i) => {
         const name = this._place(i);
         return `<div class="row" style="padding:3px 0"><span class="cut">${esc(name)}</span><span class="${S[i].state === 'on' ? 'warn' : 'mut'}">${S[i].state === 'on' ? 'Jetzt' : hhmm(new Date(S[i].last_changed))}</span></div>`;
       }).join('')}</div>`;
     }
-    this._put('alarm', html);
+    this._put('alarm', html + (lists ? `<div class="scroll">${lists}</div>` : ''));
   }
 
   /* Zeile lock_view: true zeigt das Schloss nur an, ohne Knopf. */
@@ -796,17 +1318,17 @@ class WandpanelCard extends HTMLElement {
     const id = this._pick('lock', 'lock');
     const st = S[id];
     this._lockId = id;
-    let html = '<h2>Haustür</h2>';
+    let html = this._config.lock_view && st && !dead(st) ? '<div class="row"><h2>Haustür</h2><span class="mut small">Nur Anzeige</span></div>' : '<h2>Haustür</h2>';
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('lock', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('lock', 'App öffnen')}</div>`;
     else {
       const cls = st.state === 'locked' ? 'ok' : st.state === 'jammed' ? 'bad' : 'warn';
       const busy = ['locking', 'unlocking', 'opening'].includes(st.state);
-      if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="sec mut">Nur Anzeige</div>`;
+      if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div>`;
       else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}</div>`;
     }
     const cam = this._cams().length ? '<button data-a="cams" style="font-weight:600">Kameras öffnen</button>' : this._link('camera', 'Kameras öffnen');
-    if (cam) html += `<div class="sec" style="margin-top:auto"><h2>Kameras</h2>${cam}</div>`;
+    if (cam) html += `<div class="sec" style="margin-top:auto">${cam}</div>`;
     this._put('lock', html);
   }
 
@@ -890,6 +1412,13 @@ class WandpanelCard extends HTMLElement {
     if (minute !== this._minute) {
       const newDay = this._minute && !this._minute.startsWith(dayKey(now));
       this._minute = minute;
+      if (this._wantDesign() !== this._design) { this._applyDesign(this._wantDesign()); this._renderMonth(); }
+      const t = Date.now();
+      if (!this._wxTry || t - this._wxTry > (this._wx && t - this._wx.at < 1500000 ? 890000 : 170000)) this._loadWeather();
+      if (!this._baseTry || t - this._baseTry > 3500000) this._loadSolarBase();
+      if (this.$('solar').classList.contains('show') && this._solar && t - this._solar.at > 290000) this._loadSolar();
+      if (this.$('weather').classList.contains('show')) this._renderWeather();
+      this._renderEnergy(this._hass.states);
       this._renderHead(this._all || this._rooms());
       if (newDay) { this._day = 0; this._loadEvents(); this._renderCal(); }
       if (this._idle) this._renderIdle();
@@ -905,22 +1434,22 @@ class WandpanelCard extends HTMLElement {
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._day = 0; this._renderCal(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._sheet(null); this._closeNight(); this._day = 0; this._renderCal(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
   _renderIdle() {
     const S = this._hass.states, now = new Date();
-    const w = S[this._pick('weather', 'weather')];
+    const w = this._now(), waste = this._waste(), al = this._alerts();
     const next = (this._events || []).find((e) => !e.all && e.start > now);
-    const foot = [];
+    const foot = al.length ? [['Wetterwarnung', `${al[0].name} ${this._alertTime(al[0])}`]] : [];
     if (next) foot.push([`${dayKey(next.start) === dayKey(now) ? 'Heute' : next.start.toLocaleDateString('de-DE', { weekday: 'long' })}, ${hhmm(next.start)}`, next.title]);
     if (S[this._lockId]) foot.push(['Haustür', LOCK[S[this._lockId].state] || 'Nicht erreichbar']);
     if (S[this._alarmId]) foot.push(['Alarmanlage', ALARM[S[this._alarmId].state] || 'Nicht erreichbar']);
     const bat = S[(this._config.energy || {}).percent || 'sensor.senec_battery_charge_percent'];
     if (!dead(bat)) foot.push(['Speicher', `${num(bat.state, 0)} %`]);
-    this._put('idle', `<div class="row"><span>${now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span>${w && !dead(w) ? `${num(w.attributes.temperature ?? 0, 0)} °C, ${esc(WEATHER[w.state] || w.state)}` : ''}</span></div>
-      <div class="big">${hhmm(now)}</div><div class="foot">${foot.map((f) => `<div><small>${esc(f[0])}</small>${esc(f[1])}</div>`).join('')}</div>`);
+    this._put('idle', `<div class="row"><span>${now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span><span>${w ? `${num(w.temp ?? 0, 0)}° ${esc(w.text)}` : ''}</span></div>
+      <div><div class="big">${hhmm(now)}</div>${waste ? `<div class="note" style="margin-top:3vmin">${waste.when}: ${esc(waste.what)}</div>` : ''}</div><div class="foot">${foot.map((f) => `<div><small>${esc(f[0])}</small>${esc(f[1])}</div>`).join('')}</div>`);
   }
 
   /* ---------- Daten laden ---------- */
@@ -1153,6 +1682,16 @@ class WandpanelCard extends HTMLElement {
         break;
       }
       case 'idle': this._setIdle(true); break;
+      case 'night': this._goodNight(); break;
+      case 'nightgo': this._runNight(); break;
+      case 'nightoff': this._closeNight(); break;
+      case 'weather': this._openWeather(); break;
+      case 'solar': this._openSolar(); break;
+      case 'sheetoff': this._sheet(null); break;
+      case 'play': this._playRadar(!this._playing); break;
+      case 'autodesign': { const x = this._auto(); x.on = !x.on; this._saveAuto(); break; }
+      case 'dslot': this._slot = v; this._renderDesigns(); break;
+      case 'wasteok': { const x = this._waste(); if (x) { this._wasteOk = x.key; save('wandpanel-waste', x.key); } this._renderHead(this._all || this._rooms()); this._toast('Ausgeblendet'); break; }
       case 'menu': this._menuOpen = true; this._layout(); this._toast('Neu laden bringt das Vollbild zurück.'); break;
       case 'todo': {
         const t = this._todos.find((x) => x.uid === v);
