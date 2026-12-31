@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.16
+ * Wandpanel für Home Assistant. Version 1.17
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.16';
+const VERSION = '1.17';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -373,6 +373,19 @@ main,.col,.mid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 
 const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
 const PLUG = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>';
+/* Gong aus Tönen berechnet: Ding Dong, zweimal. Als WAV, damit er auch im Lautlosmodus des iPads läuft. */
+const gongUrl = () => {
+  const rate = 22050, len = Math.round(rate * 4.6), pcm = new Int16Array(len);
+  const notes = [[0, 659.26], [0.62, 523.25], [2.3, 659.26], [2.92, 523.25]], parts = [[1, 1, 1.5], [2, 0.42, 2.6], [3, 0.2, 4], [4.2, 0.1, 7]];
+  for (let i = 0; i < len; i++) {
+    const t = i / rate; let v = 0;
+    for (const [at, f] of notes) { const x = t - at; if (x >= 0) for (const [m, a, d] of parts) v += Math.sin(6.28319 * f * m * x) * a * Math.exp(-d * x) * Math.min(1, x * 250); }
+    pcm[i] = Math.max(-1, Math.min(1, v * 0.42)) * Math.min(1, (len - i) / 2000) * 32000;
+  }
+  const h = new DataView(new ArrayBuffer(44)), w = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0))), size = pcm.byteLength;
+  w(0, 'RIFF'); h.setUint32(4, 36 + size, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, size, true);
+  return URL.createObjectURL(new Blob([h, pcm], { type: 'audio/wav' }));
+};
 const panel = (id, cls = '') => `<section class="p ${cls}"><div class="i" id="${id}"></div></section>`;
 
 class WandpanelCard extends HTMLElement {
@@ -419,7 +432,7 @@ class WandpanelCard extends HTMLElement {
     this._resize = () => { this._renderMonth(); if (this._built && this.$('weather').classList.contains('show')) this._renderWeather(); if (this._built && this.$('solar').classList.contains('show')) this._renderSolar(); };
     window.addEventListener('resize', this._resize);
     this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
-    this._touch = () => { this._last = Date.now(); };
+    this._touch = () => { this._last = Date.now(); this._wakeSound(); };
     ['pointerdown', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
     this._last = Date.now();
     if (this._built) { this._subscribeTodo(true); this._loadEvents(); }
@@ -1125,13 +1138,35 @@ class WandpanelCard extends HTMLElement {
     if (Math.abs(Date.now() - new Date(now)) < 90000) this._openBell(true);
   }
 
+  /* Browser erlauben Ton erst nach einer Berührung. Deshalb wird der Gong beim ersten Tippen stumm angespielt. */
+  _wakeSound() {
+    if (this._soundOk || this._config.gong === false || !this._bell()) return;
+    this._soundOk = true;
+    const a = this._gongEl();
+    a.muted = true;
+    a.play().then(() => { if (a.muted) { a.pause(); a.currentTime = 0; a.muted = false; } }).catch(() => { a.muted = false; this._soundOk = false; });
+  }
+
+  _gongEl() {
+    if (!this._gongAudio) { this._gongAudio = new Audio(gongUrl()); this._gongAudio.preload = 'auto'; }
+    return this._gongAudio;
+  }
+
+  _gong() {
+    if (this._config.gong === false) return;
+    const a = this._gongEl();
+    a.muted = false; a.currentTime = 0; a.volume = 1;
+    a.play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
+  }
+
   _openBell(ring) {
     const b = this._bell();
     if (!b) return;
     if (!this._bellOn) this._bellIdle = this._idle;
     this._bellOn = { ring: ring ? new Date() : null, until: Date.now() + (ring ? 120000 : 60000), cam: b.cam };
     this._last = Date.now();
-    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>`);
+    if (ring) this._gong();
+    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>${ring || this._config.gong === false ? '' : '<button data-a="gong">Gong testen</button>'}`);
     this.$('bellpic').innerHTML = `<span>${b.cam ? 'Bild wird geladen' : 'Kein Kamerabild vorhanden'}</span>`;
     this.$('bell').classList.add('show');
     this._bellPic();
@@ -1157,6 +1192,7 @@ class WandpanelCard extends HTMLElement {
   _closeBell() {
     const back = this._bellOn && this._bellIdle;
     this._bellOn = null;
+    if (this._gongAudio && !this._gongAudio.paused) this._gongAudio.pause();
     clearTimeout(this._bellTimer);
     this.$('bell').classList.remove('show');
     this._last = Date.now();
@@ -1772,6 +1808,7 @@ class WandpanelCard extends HTMLElement {
         if (!this._camOpen) this._openCams();
         this._startLive(v); break;
       case 'belloff': this._closeBell(); break;
+      case 'gong': this._gong(); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
       case 'mday': this._showDay(v); break;
