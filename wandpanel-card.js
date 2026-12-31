@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.11
+ * Wandpanel für Home Assistant. Version 1.12
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.11';
+const VERSION = '1.12';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -738,7 +738,20 @@ class WandpanelCard extends HTMLElement {
     }).filter((c) => !hide.includes(c.id) && !hide.includes(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 
-  _openCams() { this._camOpen = true; this._renderCams(); this.$('cams').classList.add('show'); }
+  _openCams() { this._camOpen = true; this._renderCams(); this.$('cams').classList.add('show'); this._pullStills(); }
+
+  /* Holt die letzte Aufnahme jeder eufy Kamera von der HomeBase. Weckt die Kameras nicht. */
+  async _pullStills() {
+    if (Date.now() - (this._stillsAt || 0) < 120000) return;
+    this._stillsAt = Date.now();
+    const reg = this._hass.entities || {}, S = this._hass.states;
+    for (const c of this._cams()) {
+      const dev = (reg[c.id] || {}).device_id;
+      const btn = this._platform(c.id) === 'eufy_home_security' && dev && Object.keys(reg).find((id) => id.startsWith('button.') && reg[id].device_id === dev && reg[id].translation_key === 'refresh_image' && S[id] && S[id].state !== 'unavailable');
+      if (!btn) continue;
+      try { await this._hass.callService('button', 'press', { entity_id: btn }, undefined, false); } catch (e) { /* keine Aufnahme vorhanden, Bild bleibt wie es ist */ }
+    }
+  }
 
   _closeCams() { this._stopLive(); this._camOpen = false; this.$('cams').classList.remove('show'); this._html.camgrid = undefined; this.$('camgrid').innerHTML = ''; }
 
@@ -746,7 +759,7 @@ class WandpanelCard extends HTMLElement {
     if (!this._camOpen) return;
     const S = this._hass.states, list = this._cams(), live = list.find((c) => c.id === this._live);
     if (this._live && !live) this._stopLive();
-    this._put('camhead', `<h2>${live ? esc(live.name) : 'Kameras'}</h2>${live ? '<button data-a="camback">Alle Kameras</button>' : this._link('camera', 'eufy App')}<button data-a="camclose">Schließen</button>`);
+    this._put('camhead', `<h2>${live ? esc(live.name) : 'Kameras'}</h2>${live ? `<button data-a="cam" data-v="${esc(live.id)}">Neu starten</button><button data-a="camback">Alle Kameras</button>` : this._link('camera', 'eufy App')}<button data-a="camclose">Schließen</button>`);
     this.$('camgrid').style.display = live ? 'none' : '';
     this.$('camlive').style.display = live ? '' : 'none';
     if (live) { if (this._player) this._player.hass = this._hass; return; }
