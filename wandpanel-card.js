@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.18.1
+ * Wandpanel für Home Assistant. Version 1.19
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.18.1';
+const VERSION = '1.19';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -297,6 +297,9 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .bellpic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;color:#cfd8dc;border-radius:var(--rad);overflow:hidden}
 .bellpic img{width:100%;height:100%;object-fit:contain;display:block}
 /* Gute Nacht */
+nav .nightb{background:#a3201c;color:#fff;display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;line-height:1.15}
+nav .nightb svg{flex:none}
+nav .nightb small{display:block;font-size:14px;font-weight:500}
 .night{background:rgba(0,0,0,.8);align-items:center;justify-content:center;padding:16px;font-family:var(--font),-apple-system,sans-serif;color:var(--tx);font-size:18px}
 .night .box{width:min(560px,100%);text-align:left;display:flex;flex-direction:column;gap:18px}
 .night h2{font-size:28px}
@@ -361,7 +364,7 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .full .cpan{min-height:0}
 .rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
 .rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
-nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 .wxgrid{grid-template-columns:minmax(0,1fr) 440px;flex:1}
 .wdays{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .wday{grid-template-columns:1fr;justify-items:center;gap:4px;font-size:15px;align-content:start}
@@ -1041,7 +1044,10 @@ class WandpanelCard extends HTMLElement {
     return id ? { id, name } : null;
   }
 
-  _routines() { return (this._config.routines || ['Abendbeleuchtung']).map((n) => this._routine(n)).filter(Boolean).slice(0, 3); }
+  _routines() { return (this._config.routines || ['Licht an', 'Abendbeleuchtung']).map((n) => this._routine(n)).filter(Boolean).slice(0, 3); }
+
+  /* So viele Sekunden nach dem Start schaltet die Alexa Routine den Alarm scharf. */
+  _nightDelay() { const s = Number(this._config.night_delay ?? 60); return s >= 0 ? s : 60; }
 
   _nightRoutine() { return this._routine(this._config.night_routine === undefined ? 'Gute Nacht' : this._config.night_routine); }
 
@@ -1099,13 +1105,13 @@ class WandpanelCard extends HTMLElement {
       const ok = lock && lock.state === 'locked';
       html = `<h2>${ok ? 'Haustür ist jetzt zu' : dead(lock) ? 'Haustür nicht erreichbar' : 'Haustür ist nicht abgeschlossen'}</h2>${door}${wins}<div class="mut">Licht und Alarm sind noch unverändert.</div><div class="btns"><button data-a="nightoff">Abbrechen</button>${!ok && !dead(lock) && !this._config.lock_view ? '<button data-a="lock">Abschließen</button>' : ''}<button class="on" data-a="nightgo">${ok ? 'Gute Nacht' : 'Trotzdem Gute Nacht'}</button></div>`;
     } else {
-      const late = Date.now() - n.at > 15000, slow = Date.now() - n.at > (n.alexa === 'ok' ? 60000 : 15000), lit = (this._all || []).filter((r) => r.on && !r.zone);
+      const late = Date.now() - n.at > 15000, slow = Date.now() - n.at > (n.alexa === 'ok' ? (this._nightDelay() + 90) * 1000 : 15000), left = n.alexa === 'ok' ? Math.ceil(this._nightDelay() - (Date.now() - n.at) / 1000) : 0, lit = (this._all || []).filter((r) => r.on && !r.zone);
       const light = row(!lit.length || (n.alexa === 'ok' && Date.now() - n.at > 5000) ? true : late ? false : null, 'Licht', !lit.length ? 'Alles aus' : n.alexa === 'ok' && Date.now() - n.at > 5000 ? `An: ${lit.map((r) => r.name).join(', ')}` : late ? `Noch an: ${lit.map((r) => r.name).join(', ')}` : 'Geht aus');
       let alarm = '';
       if (n.alarm === 'dead') alarm = row(false, 'Alarm', 'Nicht erreichbar');
       else if (n.alarm === 'no') alarm = row(false, 'Alarm', 'Nachtmodus nicht verfügbar');
       else if (n.alarm === 'pin') alarm = row(false, 'Alarm', 'Erst eine PIN festlegen');
-      else if (n.alarm === 'wait') { const armed = al && /^armed|^arming/.test(al.state); alarm = row(armed ? true : slow ? false : null, 'Alarm', armed ? ALARM[al.state] : slow ? 'Ist nicht scharf geworden' : 'Wird scharf'); }
+      else if (n.alarm === 'wait') { const armed = al && /^armed|^arming/.test(al.state); alarm = row(armed ? true : slow ? false : null, 'Alarm', armed ? ALARM[al.state] : slow ? 'Ist nicht scharf geworden' : left > 0 ? `Scharf in etwa ${left} Sekunden` : 'Wird scharf'); }
       const alexa = n.alexa ? row(n.alexa === 'ok' ? true : n.alexa === 'bad' ? false : null, 'Alexa', n.alexa === 'ok' ? 'Routine gestartet' : n.alexa === 'bad' ? 'Routine nicht gestartet' : 'Routine startet') : '';
       html = `<h2>Gute Nacht</h2>${light}${alexa}${alarm}${door}${wins}<div class="btns"><button data-a="nightoff">Schließen</button></div>`;
     }
@@ -1367,8 +1373,12 @@ class WandpanelCard extends HTMLElement {
       this.$('dim').disabled = !sel || sel.dead;
     }
     const routines = this._routines();
-    this._put('nav', this._scenes(sel).slice(0, 3 - routines.length).map((s) => `<button data-a="scene" data-v="${esc(s.id)}"><span class="cut" style="display:block">${esc(s.name)}</span></button>`).join('')
-      + routines.map((x) => `<button data-a="routine" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('') + '<button data-a="alloff">Alles aus</button><button data-a="night">Gute Nacht</button><button data-a="idle">Ruhemodus</button>');
+    const wait = this._nightRoutine() ? Math.round(this._nightDelay() / 60) : 0;
+    this._put('nav', (routines.length ? [] : this._scenes(sel)).map((x) => `<button data-a="scene" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('')
+      + '<button data-a="alloff">Alles aus</button>'
+      + routines.map((x) => `<button data-a="routine" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('')
+      + `<button data-a="night" class="nightb"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6z"/><path d="M14.8 13.6a4 4 0 0 1-5-5.2 4 4 0 1 0 5 5.2z" fill="currentColor" stroke="none"/></svg><span>Gute Nacht<small>${wait ? `Alarm nach ${wait} Min.` : 'Schaltet Alarm scharf'}</small></span></button>`
+      + '<button data-a="idle">Ruhemodus</button>');
     const cals = (this._config.calendars || this._ids('calendar')).join();
     if (cals && cals !== this._calKey) { this._calKey = cals; this._loadEvents(); }
     this._subscribeTodo(false);
