@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.14.2
+ * Wandpanel für Home Assistant. Version 1.15
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.14.2';
+const VERSION = '1.15';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -275,6 +275,12 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .warnrow p{margin:0 0 12px}
 #wxwarn{display:grid;gap:8px}
 #wxwarn:empty{display:none}
+/* Türklingel */
+.bell{z-index:34}
+.bell .mhead h2{font-size:34px}
+.bell .mhead button{min-height:60px;padding:0 28px;font-size:18px}
+.bellpic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;color:#cfd8dc;border-radius:var(--rad);overflow:hidden}
+.bellpic img{width:100%;height:100%;object-fit:contain;display:block}
 /* Gute Nacht */
 .night{background:rgba(0,0,0,.8);align-items:center;justify-content:center;padding:16px;font-family:var(--font),-apple-system,sans-serif;color:var(--tx);font-size:18px}
 .night .box{width:min(560px,100%);text-align:left;display:flex;flex-direction:column;gap:18px}
@@ -402,7 +408,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._built) { this._closeCams(); this._closeNight(); this._playRadar(false); }
+    if (this._built) { this._closeBell(); this._closeCams(); this._closeNight(); this._playRadar(false); }
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
@@ -438,6 +444,7 @@ class WandpanelCard extends HTMLElement {
       <div class="over designs" id="designs" role="dialog" aria-modal="true" aria-label="Design wählen"></div>
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
+      <div class="over sheet bell" id="bell" role="alertdialog" aria-modal="true" aria-label="Türklingel"><div class="mhead" id="bellhead"></div><div class="bellpic" id="bellpic"></div></div>
       <div class="leak" id="leak" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
@@ -700,7 +707,7 @@ class WandpanelCard extends HTMLElement {
     const day = new Date(now); day.setHours(0, 0, 0, 0);
     if (h >= 15) day.setDate(day.getDate() + 1);
     const next = new Date(day); next.setDate(next.getDate() + 1);
-    const what = [...new Set((this._events || []).filter((e) => WASTE.test(e.title) && e.start >= day && e.start < next).map((e) => e.title.replace(/^\s*(müll)?abfuhr\s*:?\s*/i, '') || e.title))];
+    const what = [...new Set((this._events || []).filter((e) => WASTE.test(e.title) && e.start >= day && e.start < next).map((e) => e.title.replace(/^\s*(müll)?abfuhr\s*:?\s*/i, '').replace(/\s+·.*$/, '').replace(/^.*\((blaue tonne)\)$/i, '$1') || e.title))];
     if (!what.length) return null;
     const key = `${dayKey(day)} ${what.join()}`;
     if (this._wasteOk === undefined) this._wasteOk = load('wandpanel-waste');
@@ -1048,6 +1055,65 @@ class WandpanelCard extends HTMLElement {
     return n.step === 'done' && rows.every((x) => x === true);
   }
 
+  /* ---------- Türklingel ---------- */
+
+  /* Findet die Klingel selbst: Ereignis mit der Geräteklasse doorbell, dazu die Kamera desselben Geräts. */
+  _bell() {
+    if (this._config.doorbell === false) return null;
+    const S = this._hass.states, reg = this._hass.entities || {};
+    const id = this._config.doorbell || Object.keys(S).find((x) => x.startsWith('event.') && S[x].attributes.device_class === 'doorbell' && !(reg[x] || {}).hidden);
+    if (!id || !S[id]) return null;
+    const dev = (reg[id] || {}).device_id;
+    return { id, cam: this._config.doorbell_camera || (dev && Object.keys(reg).find((x) => x.startsWith('camera.') && reg[x].device_id === dev && S[x])) || null };
+  }
+
+  /* Der Zustand ist die Uhrzeit des letzten Klingelns. Nur eine neue, frische Uhrzeit löst aus. */
+  _watchBell(S) {
+    const b = this._bell(), now = b ? S[b.id].state : null;
+    const old = this._rang;
+    if (b) this._rang = now;
+    if (!b || old === undefined || old === now || S[b.id].attributes.event_type === 'long_press') return;
+    if (Math.abs(Date.now() - new Date(now)) < 90000) this._openBell(true);
+  }
+
+  _openBell(ring) {
+    const b = this._bell();
+    if (!b) return;
+    if (!this._bellOn) this._bellIdle = this._idle;
+    this._bellOn = { ring: ring ? new Date() : null, until: Date.now() + (ring ? 120000 : 60000), cam: b.cam };
+    this._last = Date.now();
+    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2><button class="on" data-a="belloff">Schließen</button>`);
+    this.$('bellpic').innerHTML = `<span>${b.cam ? 'Bild wird geladen' : 'Kein Kamerabild vorhanden'}</span>`;
+    this.$('bell').classList.add('show');
+    this._bellPic();
+  }
+
+  /* Holt ein Standbild nach dem anderen. Netatmo gibt kein fließendes Livebild frei. */
+  _bellPic() {
+    clearTimeout(this._bellTimer);
+    const on = this._bellOn;
+    if (!on) return;
+    if (Date.now() > on.until) { this._closeBell(); return; }
+    const st = on.cam && this._hass.states[on.cam];
+    const again = (ms) => { if (this._bellOn === on) { clearTimeout(this._bellTimer); this._bellTimer = setTimeout(() => this._bellPic(), ms); } };
+    if (!st || dead(st) || !st.attributes.entity_picture) { again(2000); return; }
+    const im = new Image();
+    im.alt = 'Bild der Türklingel';
+    im.onload = () => { if (this._bellOn === on) this.$('bellpic').replaceChildren(im); again(1000); };
+    im.onerror = () => { const p = this.$('bellpic'); if (this._bellOn === on && !p.querySelector('img')) p.textContent = 'Bild kommt noch nicht. Neuer Versuch läuft.'; again(2000); };
+    im.src = `${st.attributes.entity_picture}&v=${Date.now()}`;
+    this._bellTimer = setTimeout(() => this._bellPic(), 15000);
+  }
+
+  _closeBell() {
+    const back = this._bellOn && this._bellIdle;
+    this._bellOn = null;
+    clearTimeout(this._bellTimer);
+    this.$('bell').classList.remove('show');
+    this._last = Date.now();
+    if (back && this._idle) this._renderIdle();
+  }
+
   /* ---------- Vollbildseiten Wetter und Solar ---------- */
 
   _sheet(id) { for (const x of ['weather', 'solar']) this.$(x).classList.toggle('show', x === id); if (id !== 'weather') this._playRadar(false); }
@@ -1198,6 +1264,7 @@ class WandpanelCard extends HTMLElement {
     this._renderAlarm(S);
     this._renderLock(S);
     this._renderNight();
+    this._watchBell(S);
     this._tick();
   }
 
@@ -1318,7 +1385,8 @@ class WandpanelCard extends HTMLElement {
     const id = this._pick('lock', 'lock');
     const st = S[id];
     this._lockId = id;
-    let html = this._config.lock_view && st && !dead(st) ? '<div class="row"><h2>Haustür</h2><span class="mut small">Nur Anzeige</span></div>' : '<h2>Haustür</h2>';
+    const bell = this._bell(), rang = bell && new Date(S[bell.id].state), today = rang && !isNaN(rang) && dayKey(rang) === dayKey(new Date());
+    let html = this._config.lock_view && st && !dead(st) ? '<div class="row"><h2>Haustür</h2><span class="mut small">' + (today ? `Geklingelt ${hhmm(rang)}` : 'Nur Anzeige') + '</span></div>' : '<h2>Haustür</h2>';
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('lock', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('lock', 'App öffnen')}</div>`;
     else {
@@ -1427,7 +1495,7 @@ class WandpanelCard extends HTMLElement {
     const loud = alarm && ['triggered', 'pending'].includes(alarm.state);
     if (loud && this._idle) this._setIdle(false);
     const min = Number(this._config.idle_minutes);
-    if (!this._idle && !loud && !this._wet && !this._edit && !this._menuOpen && !this._pinDo && this.$('wrap').classList.contains('full')
+    if (!this._idle && !this._bellOn && !loud && !this._wet && !this._edit && !this._menuOpen && !this._pinDo && this.$('wrap').classList.contains('full')
       && window.innerWidth >= 1000 && min > 0 && Date.now() - this._last > min * 60000) this._setIdle(true);
   }
 
@@ -1653,7 +1721,8 @@ class WandpanelCard extends HTMLElement {
       case 'design': this._openDesigns(); break;
       case 'setdesign': this._setDesign(v); break;
       case 'designoff': this.$('designs').classList.remove('show'); break;
-      case 'cam': this._startLive(v); break;
+      case 'cam': if ((this._bell() || {}).cam === v) this._openBell(false); else this._startLive(v); break;
+      case 'belloff': this._closeBell(); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
       case 'mday': this._showDay(v); break;
