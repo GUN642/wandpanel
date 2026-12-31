@@ -1,15 +1,15 @@
 /*
- * Wandpanel für Home Assistant. Version 1.14
+ * Wandpanel für Home Assistant. Version 1.14.1
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.14';
+const VERSION = '1.14.1';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const num = (v, digits) => Number(v).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const num = (v, digits) => (Number(Number(v).toFixed(digits)) || 0).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const dead = (st) => !st || st.state === 'unavailable' || st.state === 'unknown';
 
 const WEATHER = {
