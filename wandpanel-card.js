@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.17
+ * Wandpanel für Home Assistant. Version 1.18
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.17';
+const VERSION = '1.18';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -1029,6 +1029,22 @@ class WandpanelCard extends HTMLElement {
       ${f.length ? `<div class="mut small">Prognose ist eine Schätzung aus der Sonnenstrahlung von ICON-D2. ${this._factor.own ? 'Sie ist an deinen bisherigen Erträgen geeicht.' : `Bis genug Messwerte da sind, rechnet sie mit ${num(this._factor.kwp, 1)} kWp.`}</div>` : ''}`);
   }
 
+  /* ---------- Alexa Routinen ---------- */
+
+  /* Sucht den Knopf einer Alexa Routine nach ihrem Namen. Zeile routines: Tasten am Panel, night_routine: startet mit Gute Nacht. */
+  _routine(name) {
+    if (!name) return null;
+    const S = this._hass.states, want = String(name).trim().toLowerCase();
+    const all = Object.keys(S).filter((id) => id.startsWith('button.') && this._platform(id) === 'alexa_devices' && S[id].attributes.device_class !== 'restart' && S[id].state !== 'unavailable');
+    const label = (id) => String(S[id].attributes.friendly_name || '').trim().toLowerCase();
+    const id = all.find((x) => label(x) === want) || all.find((x) => label(x).endsWith(` ${want}`));
+    return id ? { id, name } : null;
+  }
+
+  _routines() { return (this._config.routines || ['Abendbeleuchtung']).map((n) => this._routine(n)).filter(Boolean).slice(0, 3); }
+
+  _nightRoutine() { return this._routine(this._config.night_routine === undefined ? 'Gute Nacht' : this._config.night_routine); }
+
   /* ---------- Gute Nacht ---------- */
 
   /* Erst die Haustür prüfen, dann Licht aus und Alarm auf Nacht. So löst der Weg zur Tür nichts aus. */
@@ -1039,17 +1055,26 @@ class WandpanelCard extends HTMLElement {
     this.$('night').classList.add('show');
   }
 
+  _armNight() {
+    const al = this._hass.states[this._alarmId];
+    if (al && al.state === 'disarmed') this._call('alarm_control_panel', 'alarm_arm_night', this._withCode(this._alarmId));
+  }
+
   _runNight() {
     const rooms = (this._all || []).filter((r) => r.on), ids = [...new Set(rooms.flatMap((r) => r.targets))], al = this._hass.states[this._alarmId];
     this._night = { step: 'done', at: Date.now(), alarm: 'none' };
+    const rt = this._nightRoutine();
     if (ids.length) this._call('light', 'turn_off', { entity_id: ids });
     if (al) {
       if (dead(al)) this._night.alarm = 'dead';
       else if (al.state !== 'disarmed') this._night.alarm = 'wait';
       else if (!((al.attributes.supported_features || 0) & 4)) this._night.alarm = 'no';
       else if (!this._config.pin) this._night.alarm = 'pin';
-      else { this._night.alarm = 'wait'; this._call('alarm_control_panel', 'alarm_arm_night', this._withCode(this._alarmId)); }
+      else { this._night.alarm = 'wait'; if (!rt) this._armNight(); }
     }
+    /* Erst das Licht vom Panel, kurz danach die Alexa Routine. Was sie wieder einschaltet, bleibt an. */
+    const n = this._night;
+    if (rt) { n.alexa = 'wait'; setTimeout(async () => { n.alexa = (await this._call('button', 'press', { entity_id: rt.id })) ? 'ok' : 'bad'; if (n.alexa === 'bad' && n.alarm === 'wait') this._armNight(); }, 1500); }
     this._renderNight();
     clearInterval(this._nightTimer);
     this._nightTimer = setInterval(() => {
@@ -1074,14 +1099,15 @@ class WandpanelCard extends HTMLElement {
       const ok = lock && lock.state === 'locked';
       html = `<h2>${ok ? 'Haustür ist jetzt zu' : dead(lock) ? 'Haustür nicht erreichbar' : 'Haustür ist nicht abgeschlossen'}</h2>${door}${wins}<div class="mut">Licht und Alarm sind noch unverändert.</div><div class="btns"><button data-a="nightoff">Abbrechen</button>${!ok && !dead(lock) && !this._config.lock_view ? '<button data-a="lock">Abschließen</button>' : ''}<button class="on" data-a="nightgo">${ok ? 'Gute Nacht' : 'Trotzdem Gute Nacht'}</button></div>`;
     } else {
-      const late = Date.now() - n.at > 15000, lit = (this._all || []).filter((r) => r.on && !r.zone);
-      const light = row(!lit.length ? true : late ? false : null, 'Licht', !lit.length ? 'Alles aus' : late ? `Noch an: ${lit.map((r) => r.name).join(', ')}` : 'Geht aus');
+      const late = Date.now() - n.at > 15000, slow = Date.now() - n.at > (n.alexa === 'ok' ? 60000 : 15000), lit = (this._all || []).filter((r) => r.on && !r.zone);
+      const light = row(!lit.length || (n.alexa === 'ok' && Date.now() - n.at > 5000) ? true : late ? false : null, 'Licht', !lit.length ? 'Alles aus' : n.alexa === 'ok' && Date.now() - n.at > 5000 ? `An: ${lit.map((r) => r.name).join(', ')}` : late ? `Noch an: ${lit.map((r) => r.name).join(', ')}` : 'Geht aus');
       let alarm = '';
       if (n.alarm === 'dead') alarm = row(false, 'Alarm', 'Nicht erreichbar');
       else if (n.alarm === 'no') alarm = row(false, 'Alarm', 'Nachtmodus nicht verfügbar');
       else if (n.alarm === 'pin') alarm = row(false, 'Alarm', 'Erst eine PIN festlegen');
-      else if (n.alarm === 'wait') { const armed = al && /^armed|^arming/.test(al.state); alarm = row(armed ? true : late ? false : null, 'Alarm', armed ? ALARM[al.state] : late ? 'Ist nicht scharf geworden' : 'Wird scharf'); }
-      html = `<h2>Gute Nacht</h2>${light}${alarm}${door}${wins}<div class="btns"><button data-a="nightoff">Schließen</button></div>`;
+      else if (n.alarm === 'wait') { const armed = al && /^armed|^arming/.test(al.state); alarm = row(armed ? true : slow ? false : null, 'Alarm', armed ? ALARM[al.state] : slow ? 'Ist nicht scharf geworden' : 'Wird scharf'); }
+      const alexa = n.alexa ? row(n.alexa === 'ok' ? true : n.alexa === 'bad' ? false : null, 'Alexa', n.alexa === 'ok' ? 'Routine gestartet' : n.alexa === 'bad' ? 'Routine nicht gestartet' : 'Routine startet') : '';
+      html = `<h2>Gute Nacht</h2>${light}${alexa}${alarm}${door}${wins}<div class="btns"><button data-a="nightoff">Schließen</button></div>`;
     }
     this._put('night', `<div class="box">${html}</div>`);
     return n.step === 'done' && rows.every((x) => x === true);
@@ -1140,7 +1166,7 @@ class WandpanelCard extends HTMLElement {
 
   /* Browser erlauben Ton erst nach einer Berührung. Deshalb wird der Gong beim ersten Tippen stumm angespielt. */
   _wakeSound() {
-    if (this._soundOk || this._config.gong === false || !this._bell()) return;
+    if (this._soundOk || !this._config.gong || !this._bell()) return;
     this._soundOk = true;
     const a = this._gongEl();
     a.muted = true;
@@ -1153,7 +1179,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   _gong() {
-    if (this._config.gong === false) return;
+    if (!this._config.gong) return;
     const a = this._gongEl();
     a.muted = false; a.currentTime = 0; a.volume = 1;
     a.play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
@@ -1166,7 +1192,7 @@ class WandpanelCard extends HTMLElement {
     this._bellOn = { ring: ring ? new Date() : null, until: Date.now() + (ring ? 120000 : 60000), cam: b.cam };
     this._last = Date.now();
     if (ring) this._gong();
-    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>${ring || this._config.gong === false ? '' : '<button data-a="gong">Gong testen</button>'}`);
+    this._put('bellhead', `<h2>${ring ? `Es klingelt <span class="mut">${hhmm(new Date())}</span>` : 'Haustür'}</h2>${this._canOpen() ? '<button class="on" data-a="open">Tür öffnen</button>' : ''}<button ${this._canOpen() ? '' : 'class="on"'} data-a="belloff">Schließen</button>${ring || !this._config.gong ? '' : '<button data-a="gong">Gong testen</button>'}`);
     this.$('bellpic').innerHTML = `<span>${b.cam ? 'Bild wird geladen' : 'Kein Kamerabild vorhanden'}</span>`;
     this.$('bell').classList.add('show');
     this._bellPic();
@@ -1334,8 +1360,9 @@ class WandpanelCard extends HTMLElement {
       this.$('dim').value = sel ? sel.level : 0;
       this.$('dim').disabled = !sel || sel.dead;
     }
-    this._put('nav', this._scenes(sel).map((s) => `<button data-a="scene" data-v="${esc(s.id)}"><span class="cut" style="display:block">${esc(s.name)}</span></button>`).join('')
-      + '<button data-a="alloff">Alles aus</button><button data-a="night">Gute Nacht</button><button data-a="idle">Ruhemodus</button>');
+    const routines = this._routines();
+    this._put('nav', this._scenes(sel).slice(0, 3 - routines.length).map((s) => `<button data-a="scene" data-v="${esc(s.id)}"><span class="cut" style="display:block">${esc(s.name)}</span></button>`).join('')
+      + routines.map((x) => `<button data-a="routine" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('') + '<button data-a="alloff">Alles aus</button><button data-a="night">Gute Nacht</button><button data-a="idle">Ruhemodus</button>');
     const cals = (this._config.calendars || this._ids('calendar')).join();
     if (cals && cals !== this._calKey) { this._calKey = cals; this._loadEvents(); }
     this._subscribeTodo(false);
@@ -1838,6 +1865,7 @@ class WandpanelCard extends HTMLElement {
       }
       case 'idle': this._setIdle(true); break;
       case 'night': this._goodNight(); break;
+      case 'routine': this._call('button', 'press', { entity_id: v }).then((ok) => { if (ok) this._toast('Alexa Routine gestartet'); }); break;
       case 'nightgo': this._runNight(); break;
       case 'nightoff': this._closeNight(); break;
       case 'weather': this._openWeather(); break;
