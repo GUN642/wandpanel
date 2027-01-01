@@ -3,7 +3,7 @@
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.20.1';
+const VERSION = '1.21';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -349,6 +349,11 @@ nav .nightb small{display:block;font-size:14px;font-weight:500}
 :host(:not([data-design="cyber"])) :is(.p,.i,nav button){clip-path:none}
 .leak{position:fixed;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:#c21f1f;color:#fff;text-align:center;font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:clamp(20px,3vw,32px);font-weight:600}
 .leak.show{display:flex}
+.leak.fire{z-index:45;background:#c8141b}
+.leak.fire span{font-size:clamp(34px,6vw,72px)}
+.leak.fire.small span{font-size:22px}
+.leak.fire .go{font-size:clamp(20px,3vw,34px)}
+.leak.fire.small .go{display:none}
 .leak b{font-size:clamp(56px,13vw,150px);line-height:.95;font-weight:600}
 .leak button{background:#fff;color:#7d0f0f;font-size:22px;font-weight:600;padding:14px 32px;margin-top:16px}
 .leak.small{inset:0 0 auto 0;flex-direction:row;gap:12px;padding:10px 16px;font-size:20px}
@@ -383,6 +388,17 @@ main,.col,.mid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 
 const BULB = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0z"/></svg>';
 const PLUG = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>';
+const wavUrl = (pcm, rate) => {
+  const h = new DataView(new ArrayBuffer(44)), w = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0))), size = pcm.byteLength;
+  w(0, 'RIFF'); h.setUint32(4, 36 + size, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, size, true);
+  return URL.createObjectURL(new Blob([h, pcm], { type: 'audio/wav' }));
+};
+/* Sirene für den Rauchalarm: drei laute Töne, dann Pause. Läuft in Schleife. */
+const sirenUrl = () => {
+  const rate = 22050, len = rate * 4, pcm = new Int16Array(len);
+  for (let i = 0; i < len; i++) { const t = i / rate, x = t % 1; if (t < 3 && x < 0.55) { const f = 2 * Math.PI * (x < 0.275 ? 1050 : 1400) * x, e = Math.min(1, x * 200, (0.55 - x) * 200); pcm[i] = Math.max(-1, Math.min(1, (Math.sin(f) + 0.5 * Math.sin(2 * f) + 0.35 * Math.sin(3 * f)) * 1.1)) * e * 32000; } }
+  return wavUrl(pcm, rate);
+};
 /* Gong aus Tönen berechnet: Ding Dong, zweimal. Als WAV, damit er auch im Lautlosmodus des iPads läuft. */
 const gongUrl = () => {
   const rate = 22050, len = Math.round(rate * 4.6), pcm = new Int16Array(len);
@@ -392,9 +408,7 @@ const gongUrl = () => {
     for (const [at, f] of notes) { const x = t - at; if (x >= 0) for (const [m, a, d] of parts) v += Math.sin(6.28319 * f * m * x) * a * Math.exp(-d * x) * Math.min(1, x * 250); }
     pcm[i] = Math.max(-1, Math.min(1, v * 0.42)) * Math.min(1, (len - i) / 2000) * 32000;
   }
-  const h = new DataView(new ArrayBuffer(44)), w = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0))), size = pcm.byteLength;
-  w(0, 'RIFF'); h.setUint32(4, 36 + size, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, size, true);
-  return URL.createObjectURL(new Blob([h, pcm], { type: 'audio/wav' }));
+  return wavUrl(pcm, rate);
 };
 const panel = (id, cls = '') => `<section class="p ${cls}"><div class="i" id="${id}"></div></section>`;
 
@@ -488,6 +502,7 @@ class WandpanelCard extends HTMLElement {
       <div class="over sheet bell" id="bell" role="alertdialog" aria-modal="true" aria-label="Türklingel"><div class="mhead" id="bellhead"></div><div class="bellpic" id="bellpic"></div></div>
       <div class="over sheet bell" id="print" role="dialog" aria-modal="true" aria-label="3D Druck"><div class="mhead" id="printhead"></div><div class="bellpic" id="printpic"></div></div>
       <div class="leak" id="leak" role="alert"></div>
+      <div class="leak fire" id="fire" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
     ['pointermove', 'pointerdown'].forEach((e) => this.shadowRoot.addEventListener(e, (x) => this._probe(x), { passive: true }));
@@ -1272,7 +1287,7 @@ class WandpanelCard extends HTMLElement {
 
   /* Browser erlauben Ton erst nach einer Berührung. Deshalb wird der Gong beim ersten Tippen stumm angespielt. */
   _wakeSound() {
-    if (this._soundOk || this._config.gong === false || !this._bell()) return;
+    if (this._soundOk || ((this._config.gong === false || !this._bell()) && !this._smokes().length)) return;
     this._soundOk = true;
     const a = this._gongEl();
     a.muted = true;
@@ -1291,7 +1306,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   _gong() {
-    if (this._config.gong === false) return;
+    if (this._config.gong === false || this._sirenOn) return;
     const a = this._gongEl();
     a.muted = false; a.currentTime = 0; a.volume = 1;
     a.play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
@@ -1330,7 +1345,7 @@ class WandpanelCard extends HTMLElement {
   _closeBell() {
     const back = this._bellOn && this._bellIdle;
     this._bellOn = null;
-    if (this._gongAudio && !this._gongAudio.paused) this._gongAudio.pause();
+    if (this._gongAudio && !this._sirenOn && !this._gongAudio.paused) this._gongAudio.pause();
     clearTimeout(this._bellTimer);
     this.$('bell').classList.remove('show');
     this._last = Date.now();
@@ -1489,6 +1504,7 @@ class WandpanelCard extends HTMLElement {
     this._renderCamPanel();
     this._renderCar(S);
     this._renderLeak(S);
+    this._renderFire(S);
     this._renderAlarm(S);
     this._renderLock(S);
     this._renderNight();
@@ -1587,13 +1603,45 @@ class WandpanelCard extends HTMLElement {
     if (this._wet) this._put('leak', `<b>Wasser</b><span>${esc(wet.map((i) => this._place(i)).join(', '))}</span><button data-a="leakok">Verstanden</button>`);
   }
 
+  _smokes() { return this._ids('binary_sensor').filter((i) => this._hass.states[i].attributes.device_class === 'smoke'); }
+
+  /* Rauchalarm: füllt sofort den Schirm und heult, auch im Ruhemodus. Die Prüftaste meldet nur eine Sekunde,
+     deshalb bleibt er mindestens eine Minute stehen. Zusätzlich zählt der Auslöser der Automation Rauchalarm. */
+  _renderFire(S) {
+    const all = this._smokes(), now = Date.now(), name = (i) => String(S[i].attributes.friendly_name || i).replace(/^Rauchmelder\s+/i, '').replace(/\s+Rauch$/i, '');
+    const on = all.filter((i) => S[i].state === 'on'), auto = S['automation.rauchalarm'], at = auto && Date.parse(auto.attributes.last_triggered || '');
+    const f = this._fire || (this._fire = { until: 0, names: [], ack: 0 });
+    let fresh = on.map(name);
+    if (!fresh.length && at && at !== f.at && now - at < 60000) fresh = all.slice().sort((a, b) => Date.parse(S[b].last_changed) - Date.parse(S[a].last_changed)).slice(0, 1).map(name);
+    if (at) f.at = at;
+    const neu = fresh.filter((n) => !f.names.includes(n));
+    if (neu.length) { f.names = now < f.until || on.length ? [...f.names, ...neu] : neu; f.ack = false; f.until = now + 60000; }
+    const show = on.length > 0 || now < f.until && !f.ack;
+    if (!show) { if (f.names.length) { f.names = []; f.until = 0; this._siren(false); } this.$('fire').classList.remove('show'); return; }
+    if (this._idle) this._setIdle(false);
+    this._last = now;
+    this.$('fire').classList.add('show');
+    this.$('fire').classList.toggle('small', !!f.ack);
+    this._put('fire', `<b>Rauchalarm</b><span>${esc(f.names.join(', '))}</span><div class="go">Haus verlassen. Notruf 112.</div><button data-a="fireok">Ton aus</button>`);
+    this._siren(!f.ack);
+  }
+
+  /* Nutzt dasselbe Tonelement wie der Gong, weil das iPad nur dieses nach einer Berührung freigibt. */
+  _siren(on) {
+    if (on === !!this._sirenOn) { if (on && this._gongAudio.paused && Date.now() - this._sirenTry > 3000) { this._sirenTry = Date.now(); this._gongAudio.play().catch(() => {}); } return; }
+    this._sirenOn = on;
+    const a = this._gongEl();
+    if (on) { this._sirenTry = Date.now(); a.pause(); a.src = this._sirenSrc || (this._sirenSrc = sirenUrl()); a.loop = true; a.muted = false; a.volume = 1; a.play().catch(() => {}); }
+    else { a.pause(); a.loop = false; a.src = gongUrl(); }
+  }
+
   _renderAlarm(S) {
     const id = this._pick('alarm', 'alarm_control_panel');
     const st = S[id];
     this._alarmId = id;
     this.$('wrap').classList.toggle('alarm', !!st && st.state === 'triggered');
-    const water = this._leaks(), wet = water.some((i) => S[i].state === 'on'), lost = water.some((i) => dead(S[i]));
-    let html = `<div class="row"><h2>Alarmanlage</h2>${water.length ? `<span class="small ${wet ? 'bad' : lost ? 'warn' : 'mut'}">${wet ? 'Wasser: NASS' : lost ? 'Wassermelder weg' : 'Wasser trocken'}</span>` : ''}</div>`;
+    const water = this._leaks(), wet = water.some((i) => S[i].state === 'on'), lost = water.some((i) => dead(S[i])), smoke = this._smokes(), gone = smoke.filter((i) => dead(S[i])).length;
+    let html = `<div class="row"><h2>Alarmanlage</h2>${water.length || smoke.length ? `<span class="small ${wet ? 'bad' : lost || gone ? 'warn' : 'mut'}">${wet ? 'Wasser: NASS' : lost ? 'Wassermelder weg' : gone ? `${gone} Rauchmelder weg` : smoke.length ? (water.length ? 'Rauch, Wasser ok' : 'Rauch ok') : 'Wasser trocken'}</span>` : ''}</div>`;
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('alarm', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('alarm', 'App öffnen')}</div>`;
     else {
@@ -1702,6 +1750,7 @@ class WandpanelCard extends HTMLElement {
 
   _tick() {
     if (!this._built || !this._hass) return;
+    if (this._fire && this._fire.names.length) this._renderFire(this._hass.states);
     const now = new Date();
     const minute = `${dayKey(now)} ${hhmm(now)}`;
     if (minute !== this._minute) {
@@ -2001,6 +2050,7 @@ class WandpanelCard extends HTMLElement {
         if (t) this._call('todo', 'update_item', { entity_id: this._todoId, item: t.uid, status: t.status === 'completed' ? 'needs_action' : 'completed' });
         break;
       }
+      case 'fireok': this._fire.ack = true; this._renderFire(this._hass.states); break;
       case 'leakok': this._seen = this._leaks().filter((i) => this._hass.states[i].state === 'on'); this._renderLeak(this._hass.states); break;
       case 'arm': if (!this._config.pin) { this._toast('Erst eine PIN in der Karte festlegen (Zeile pin). Sonst lässt sich der Alarm hier nicht ausschalten.'); break; }
         this._call('alarm_control_panel', `alarm_arm_${v}`, this._withCode(this._alarmId)); break;
