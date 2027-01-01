@@ -3,7 +3,7 @@
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.20';
+const VERSION = '1.20.1';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -586,8 +586,8 @@ class WandpanelCard extends HTMLElement {
 
   _ids(domain) {
     const reg = this._hass.entities || {};
-    /* Von eufy nur die Kameras: Alarmanlage, Bewegung und Licht im Panel bleiben bei Aqara und Hue. */
-    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && (reg[id].hidden || reg[id].entity_category || (reg[id].platform === 'eufy_home_security' && domain !== 'camera'))));
+    /* Von eufy nur die Kameras: Alarmanlage, Bewegung und Licht im Panel bleiben bei Aqara und Hue. Der 3D Drucker hat seine eigene Kachel. */
+    return Object.keys(this._hass.states).filter((id) => id.startsWith(domain + '.') && !(reg[id] && (reg[id].hidden || reg[id].entity_category || reg[id].platform === 'bambu_lab' || (reg[id].platform === 'eufy_home_security' && domain !== 'camera'))));
   }
 
   _area(id) {
