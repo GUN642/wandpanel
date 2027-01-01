@@ -3,7 +3,7 @@
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.21';
+const VERSION = '1.21.1';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -412,6 +412,9 @@ const gongUrl = () => {
 };
 const panel = (id, cls = '') => `<section class="p ${cls}"><div class="i" id="${id}"></div></section>`;
 
+/* Eine Zehntelsekunde Stille. Damit wird der Ton freigeschaltet, ohne dass etwas zu hören ist. */
+const quietUrl = () => wavUrl(new Int16Array(2205), 22050);
+
 class WandpanelCard extends HTMLElement {
   constructor() {
     super();
@@ -457,7 +460,7 @@ class WandpanelCard extends HTMLElement {
     window.addEventListener('resize', this._resize);
     this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
     this._touch = () => { this._last = Date.now(); this._wakeSound(); };
-    ['pointerdown', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
+    ['pointerdown', 'click', 'keydown'].forEach((e) => window.addEventListener(e, this._touch, { passive: true }));
     this._last = Date.now();
     if (this._built) { this._subscribeTodo(true); this._loadEvents(); }
   }
@@ -468,7 +471,7 @@ class WandpanelCard extends HTMLElement {
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
     window.removeEventListener('resize', this._resize);
-    ['pointerdown', 'keydown'].forEach((e) => window.removeEventListener(e, this._touch));
+    ['pointerdown', 'click', 'keydown'].forEach((e) => window.removeEventListener(e, this._touch));
     this._dropTodo();
   }
 
@@ -1285,17 +1288,26 @@ class WandpanelCard extends HTMLElement {
     if (Math.abs(Date.now() - new Date(now)) < 90000) this._openBell(true);
   }
 
-  /* Browser erlauben Ton erst nach einer Berührung. Deshalb wird der Gong beim ersten Tippen stumm angespielt. */
+  /* Browser erlauben Ton erst nach einer Berührung. Freigeschaltet wird mit einer leeren Datei, nie mit dem Gong. */
   _wakeSound() {
-    if (this._soundOk || ((this._config.gong === false || !this._bell()) && !this._smokes().length)) return;
-    this._soundOk = true;
+    if (this._soundOk || this._waking || this._sirenOn || ((this._config.gong === false || !this._bell()) && !this._smokes().length)) return;
     const a = this._gongEl();
-    a.muted = true;
-    a.play().then(() => { if (a.muted) { a.pause(); a.currentTime = 0; a.muted = false; } }).catch(() => { a.muted = false; this._soundOk = false; });
+    if (!a.paused) return;
+    this._waking = true;
+    this._load('quiet');
+    a.play().then(() => { this._soundOk = true; }).catch(() => {}).then(() => { this._waking = false; });
+  }
+
+  /* Ein Tonelement für alles: Stille, Gong und Sirene. */
+  _load(what) {
+    const a = this._gongEl(), made = this._sounds || (this._sounds = {}), make = { quiet: quietUrl, gong: gongUrl, siren: sirenUrl }[what];
+    if (!made[what]) made[what] = make();
+    a.pause(); a.loop = what === 'siren'; a.muted = false; a.volume = 1; a.src = made[what];
+    return a;
   }
 
   _gongEl() {
-    if (!this._gongAudio) { this._gongAudio = new Audio(gongUrl()); this._gongAudio.preload = 'auto'; }
+    if (!this._gongAudio) { this._gongAudio = new Audio(); this._gongAudio.preload = 'auto'; }
     return this._gongAudio;
   }
 
@@ -1307,9 +1319,7 @@ class WandpanelCard extends HTMLElement {
 
   _gong() {
     if (this._config.gong === false || this._sirenOn) return;
-    const a = this._gongEl();
-    a.muted = false; a.currentTime = 0; a.volume = 1;
-    a.play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
+    this._load('gong').play().then(() => { this._soundOk = true; }).catch(() => this._toast('Ton ist noch gesperrt. Einmal auf das Panel tippen genügt.'));
   }
 
   _openBell(ring) {
@@ -1630,9 +1640,8 @@ class WandpanelCard extends HTMLElement {
   _siren(on) {
     if (on === !!this._sirenOn) { if (on && this._gongAudio.paused && Date.now() - this._sirenTry > 3000) { this._sirenTry = Date.now(); this._gongAudio.play().catch(() => {}); } return; }
     this._sirenOn = on;
-    const a = this._gongEl();
-    if (on) { this._sirenTry = Date.now(); a.pause(); a.src = this._sirenSrc || (this._sirenSrc = sirenUrl()); a.loop = true; a.muted = false; a.volume = 1; a.play().catch(() => {}); }
-    else { a.pause(); a.loop = false; a.src = gongUrl(); }
+    if (on) { this._sirenTry = Date.now(); this._load('siren').play().catch(() => {}); }
+    else this._load('quiet');
   }
 
   _renderAlarm(S) {
