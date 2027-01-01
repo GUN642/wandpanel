@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.19
+ * Wandpanel für Home Assistant. Version 1.22
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.21.1';
+const VERSION = '1.22.0';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -115,10 +115,10 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .add input{flex:1;min-width:0;height:44px;border:0;border-radius:var(--rb);background:var(--tile);padding:0 12px;font-size:16px;-webkit-user-select:text;user-select:text}
 .add input::placeholder{color:var(--mut)}
 .add button{width:48px;font-size:24px;padding:0}
-.tabs{display:flex;gap:4px;padding-right:14px}
+.tabs{display:flex;gap:4px}
 .tabs button{padding:0 16px;font-weight:600}
 .tabs .on{background:var(--tx)!important;color:var(--bg)!important}
-.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:88px;gap:6px;padding:6px;border:2px solid var(--edge)}
+.rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:88px;gap:8px}
 .room{hyphens:auto;padding:9px 12px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;background:var(--tile);min-height:0;min-width:0;overflow:hidden}
 .room .row{min-width:0;width:100%;gap:6px}
 .room .n{font-size:17px;font-weight:600;line-height:1.15;min-width:0;overflow-wrap:anywhere;hyphens:auto}
@@ -127,7 +127,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .room.sel{box-shadow:inset 0 0 0 3px var(--cy)}
 .room.lit{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--pan));box-shadow:inset 0 0 0 1px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
 .room.lit.sel{box-shadow:inset 0 0 0 3px var(--acc),inset 0 0 var(--gl) color-mix(in srgb,var(--acc) var(--gp),transparent)}
-.dim{padding:0 14px}
+.dim{padding:0}
 .dim input{width:100%;height:44px;margin:0;accent-color:var(--fill)}
 .bar{height:12px;background:var(--btn)}
 .bar i{display:block;height:12px;background:var(--cy)}
@@ -139,15 +139,32 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .car .btns.b2{grid-template-columns:1fr 1fr}
 .car .btns.b4{grid-template-columns:1fr 1fr}
 .car .btns button{font-size:14px;padding:0 2px}
-.right .i{gap:7px;padding:11px 16px;justify-content:space-between}
+.side h2{flex:none}
+.evd{font-weight:600;color:var(--mut);margin:0 0 8px}
+.evd+.evd,.ev+.evd,.none+.evd{margin-top:18px}
+.none{color:var(--mut)}
+.side .ev{grid-template-columns:10px minmax(0,1fr) auto;margin-bottom:9px;font-size:18px}
+.side .ev i{margin-top:7px}
+.side .ev b{font-size:17px}
+.side .ev.long{font-size:16px;color:var(--mut);margin-bottom:5px}
+.side .ev.long i{margin-top:6px}
+.four{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+.four b{display:block;font-size:24px;line-height:1.2;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;font-family:var(--num),var(--font),sans-serif}
+.four span{font-size:14px}
+.enp .i{justify-content:space-between}
+#energy{display:flex;flex-direction:column;gap:6px}
+#car{display:flex;flex-direction:column;gap:8px}
+.carl{background:none;width:100%;padding:0;text-align:left;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.carl[aria-expanded="true"]{min-height:28px}
+.carl .bar{width:100%}
+.carl .row{width:100%}
 .three{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px}
 .three b{display:block;font-size:20px;line-height:1.25;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;font-family:var(--num),var(--font),sans-serif}
 .three span{font-size:14px}
-.camp .i{padding:8px}
-.cpan{flex:1;min-height:250px;display:grid;gap:8px;grid-template-rows:repeat(2,minmax(0,1fr))}
-.cpan.one{grid-template-rows:minmax(0,1fr)}
+.camp .i{padding:10px;gap:8px}
+.cpan{flex:1;min-height:220px;display:grid;gap:8px;grid-template-rows:minmax(0,1fr)}
+.ctile.all{display:flex;align-items:center;justify-content:center;background:var(--btn);color:var(--tx);font-weight:600;font-size:15px;line-height:1.25;padding:0 6px}
 .ctile{position:relative;overflow:hidden;padding:0;min-width:0;min-height:0;background:#000;color:#cfd8dc;font-size:14px;border-radius:var(--rb)}
-.ctile.tall{grid-row:1/-1}
 .ctile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .ctile .no{padding:0 6px 18px;display:block}
 .ctile .lab{position:absolute;left:0;right:0;bottom:0;padding:18px 9px 6px;display:flex;justify-content:space-between;gap:6px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.8));text-align:left;line-height:1.2}
@@ -158,6 +175,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .two span{font-size:15px}
 .sec{display:flex;flex-direction:column;gap:8px}
 .state{font-size:24px;font-weight:600;line-height:1.2}
+.sth{font-size:19px;font-weight:600;white-space:nowrap}
 .ok{color:var(--cy)}.warn{color:var(--warn)}.bad{color:var(--red)}
 .btns{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
 .btns button{font-weight:600;padding:0 4px;font-size:15px}
@@ -363,26 +381,26 @@ nav .nightb small{display:block;font-size:14px;font-weight:500}
 .full .root{position:fixed;inset:0;z-index:20;overflow:hidden;grid-template-rows:64px minmax(0,1fr) 60px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
 .full .menu{display:flex}
 .full .leak.small{inset:16px auto auto 50%;transform:translateX(-50%);height:60px;padding:0 24px;max-width:38vw}
-.root main{display:grid;grid-template-columns:256px minmax(0,1fr) 264px;gap:12px;min-height:0}
-.full .col{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0}
-.full .col.solo{grid-template-rows:minmax(0,1fr)}
-.evd{font-weight:600;color:var(--mut);margin:14px 0 8px}
-.full .right{grid-template-rows:repeat(4,auto);overflow-y:auto;scrollbar-width:none}
-.full .mid{min-height:0;display:flex;flex-direction:column;gap:12px}
-.full .mid.two-p .p:first-child{flex:0 1 auto}
-.full .mid.two-p .rooms{flex:0 1 auto;min-height:200px}
-.full .mid .p{flex:1 1 auto;min-height:0}
-.full .mid .camp{flex:1 1 0}
+.root main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;min-height:0}
+.left,.side{display:flex;flex-direction:column;gap:14px;min-height:0}
+.full .roomp{flex:1.35 1 0}
+.under{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;min-height:0}
+.under.solo{grid-template-columns:minmax(0,1fr)}
+.full .under{flex:1 1 0}
+.side .p{flex:none}
+.full .side .calp,.full .side #todobox{flex:1 1 0;min-height:0}
 .full .cpan{min-height:0}
-.rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0}
+.rooms{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;overflow-y:auto;min-height:0;grid-auto-rows:minmax(84px,1fr)}
+.rooms.tight{grid-auto-rows:minmax(64px,1fr)}
+.rooms.tight .room{padding:7px 12px}
 .rooms.few{grid-template-columns:repeat(2,minmax(0,1fr))}
 nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 .wxgrid{grid-template-columns:minmax(0,1fr) 440px;flex:1}
 .wdays{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .wday{grid-template-columns:1fr;justify-items:center;gap:4px;font-size:15px;align-content:start}
 }
-main,.col,.mid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-@media (max-width:999px){.mid{order:-1}}
+main{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media (max-width:999px){.left,.side,.under{display:flex;flex-direction:column;gap:12px}}
 @media (max-width:600px){.month{padding-left:6px;padding-right:6px}.mhead h2{font-size:20px}.mhead button{padding:0 10px}.mdow,.mweek,#mgrid{gap:2px}.mcell{padding:2px 4px}.mcell small,.mbar span{display:none}.mbar{font-size:11px;padding:0 3px}.mbar.t{border-left-width:3px}.root{padding:12px}.facts{gap:20px;justify-content:space-between;width:100%}.facts b{font-size:20px}.clock{font-size:52px;line-height:52px}.facts .mut{font-size:14px}#tabs{flex-wrap:wrap}.tabs{padding-right:0;width:100%}.tabs button{flex:1;min-width:0;padding:0 4px;font-size:15px}.room{padding:9px 10px}.room .n{font-size:16px}}
 `;
 
@@ -420,7 +438,6 @@ class WandpanelCard extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._html = {};
-    this._day = 0;
     this._events = null;
     this._todos = null;
     this._tries = 0;
@@ -484,13 +501,14 @@ class WandpanelCard extends HTMLElement {
       <div class="root">
         <header id="head"></header>
         <main>
-          <div class="col">${panel('cal')}
-            <section class="p" id="todobox"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
-            <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section></div>
-          <div class="mid"><section class="p"><div class="i">
+          <div class="left"><section class="p roomp"><div class="i">
             <div id="tabs" class="row"></div><div id="rooms" class="rooms"></div>
-            <div id="heat" class="row" style="padding:4px 14px;min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section>${panel('campanel', 'camp')}</div>
-          <div class="col right">${panel('energy')}${panel('alarm')}${panel('lock')}${panel('car', 'car')}</div>
+            <div id="heat" class="row" style="min-height:44px"></div><div class="dim"><div id="dimlabel" class="row"></div><input id="dim" type="range" min="0" max="100" aria-label="Helligkeit"></div></div></section>
+            <div class="under"><section class="p camp"><div class="i" id="campanel"></div></section><section class="p enp"><div class="i"><div id="energy"></div><div class="car" id="car"></div></div></section></div></div>
+          <div class="side">${panel('cal', 'calp')}
+            <section class="p" id="todobox"><div class="i"><div id="todohead" class="row"></div><div id="todo" class="scroll"></div>
+            <form class="add" id="addform"><input id="addtext" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe" autocomplete="off" maxlength="200"><button aria-label="Hinzufügen">+</button></form></div></section>
+            ${panel('lock')}${panel('alarm')}</div>
         </main>
         <nav id="nav" aria-label="Szenen"></nav>
       </div>
@@ -514,7 +532,6 @@ class WandpanelCard extends HTMLElement {
     dim.addEventListener('input', () => { this._dragging = true; this.$('dimlabel').lastElementChild.textContent = `Licht ${dim.value} %`; });
     dim.addEventListener('change', () => { this._dragging = false; this._setLevel(Number(dim.value)); });
     this.$('todobox').style.display = this._config.todo ? '' : 'none';
-    this.$('todobox').parentElement.classList.toggle('solo', !this._config.todo);
     this._layout();
     this._render();
     this._subscribeTodo(true);
@@ -747,15 +764,15 @@ class WandpanelCard extends HTMLElement {
   _renderEnergy(S) {
     const c = this._energyIds();
     const known = Object.values(c).some((id) => S[id]);
-    this.$('energy').parentElement.style.display = known ? '' : 'none';
+    this.$('energy').style.display = known ? '' : 'none'; this._noEnergy = !known;
     if (!known) return;
     const kw = (w) => (w === null ? 'k. A.' : `${num(Math.abs(w) / 1000, 1)} kW`);
     const grid = this._watt(c.grid), ch = this._watt(c.charge) || 0, dis = this._watt(c.discharge) || 0;
     const pc = dead(S[c.percent]) || isNaN(S[c.percent].state) ? null : Math.max(0, Math.min(100, Number(S[c.percent].state)));
     const hint = this._solarHint();
     const what = ch >= 50 ? `lädt ${kw(ch)}` : dis >= 50 ? `liefert ${kw(dis)}` : pc !== null && pc < 1 ? 'leer' : pc !== null && pc > 99 ? 'voll' : 'ruht';
-    this._put('energy', `<div class="row"><h2>Energie</h2><button data-a="solar" style="margin:-8px 0;padding:0 14px;font-weight:600;font-size:15px">Verlauf</button></div><div class="three"><div><b class="ok">${kw(this._watt(c.solar))}</b><span class="mut">Dach</span></div><div><b>${kw(this._watt(c.house))}</b><span class="mut">Haus</span></div><div><b class="${grid !== null && grid <= -50 ? 'ok' : ''}">${kw(grid)}</b><span class="mut">${grid !== null && grid <= -50 ? 'ins Netz' : 'vom Netz'}</span></div></div>
-      ${pc === null ? '' : `<div><div class="row"><span class="cut">Speicher <span class="mut">${what}</span></span><b style="font-weight:600;white-space:nowrap">${num(pc, 0)} %</b></div><div class="bar" style="margin-top:6px"><i style="width:${pc}%"></i></div></div>`}${hint ? `<div class="small ${hint.now ? 'ok' : 'mut'}">${esc(hint.short)}</div>` : ''}`);
+const cell = (v, t, cls = '') => `<div><b class="${cls}">${v}</b><span class="mut">${t}</span></div>`, out = grid !== null && grid <= -50;
+    this._put('energy', `<div class="row"><h2>Energie</h2><button data-a="solar" style="padding:0 14px;font-weight:600;font-size:15px">Verlauf</button></div><div class="four">${cell(kw(this._watt(c.solar)), 'Dach', 'ok')}${cell(kw(this._watt(c.house)), 'Haus')}${cell(kw(grid), out ? 'ins Netz' : 'vom Netz', out ? 'ok' : '')}${pc === null ? '' : cell(`${num(pc, 0)} %`, `Speicher ${what}`)}</div>${hint && hint.now ? `<div class="small ok">${esc(hint.short)}</div>` : ''}`);
   }
 
   /* ---------- Müllabfuhr ---------- */
@@ -1153,16 +1170,18 @@ class WandpanelCard extends HTMLElement {
   /* ---------- Kamerafeld mit Vorschaubildern ---------- */
 
   _renderCamPanel() {
-    const S = this._hass.states, bell = (this._bell() || {}).cam, list = this._cams().sort((a, b) => (b.id === bell) - (a.id === bell)), box = this.$('campanel').parentElement;
+    const S = this._hass.states, bell = (this._bell() || {}).cam, every = this._cams(), want = this._config.home_cameras || ['Türklingel', 'Einfahrt'], box = this.$('campanel').parentElement;
+    let list = every.filter((c) => want.includes(c.name) || want.includes(c.id)).sort((a, b) => (b.id === bell) - (a.id === bell));
+    if (!list.length) list = every.slice(0, 2);
     const pr = this._print();
     box.style.display = list.length || pr ? '' : 'none';
-    box.parentElement.classList.toggle('two-p', !!(list.length || pr));
+    box.parentElement.classList.toggle('solo', !(list.length || pr));
     if (this._printOn) this._printHead();
     if (!list.length && !pr) return;
-    const all = list.length + (pr ? 1 : 0), tall = !!list.length && list[0].id === bell && all > 1, rest = all - (tall ? 1 : 0), cols = rest < 3 ? rest : Math.ceil(rest / 2);
-    this._put('campanel', `<div class="cpan ${rest < 3 ? 'one' : ''}" style="grid-template-columns:${tall ? 'minmax(0,.62fr) ' : ''}repeat(${cols},minmax(0,1fr))">${list.map((c, i) => `<button class="ctile ${tall && !i ? 'tall' : ''}" data-a="cam" data-v="${esc(c.id)}" aria-label="${esc(c.name)} öffnen"><span class="no"></span><img alt="" hidden><span class="lab"><b class="cut">${esc(c.name)}</b><span class="when"></span></span></button>`).join('')}${pr ? `<button class="ctile ptile" ${rest > 2 && rest % 2 ? 'style="grid-column:span 2"' : ''} data-a="print" aria-label="3D Druck öffnen"><span class="no">3D Druck</span><img alt="" hidden><span class="lab"><span class="row"><b class="cut pname"></b><b class="ppc"></b></span><span class="bar"><i></i></span><span class="pinfo cut"></span></span></button>` : ''}</div>`);
+const rest = every.length - list.length, cols = [...list.map((c) => (c.id === bell ? (pr ? '.8fr' : '.62fr') : pr ? '1.1fr' : '1.3fr')), ...(pr ? ['1.1fr'] : []), ...(rest > 0 ? [pr ? '56px' : '88px'] : [])].map((x) => `minmax(0,${x})`).join(' ');
+    this._put('campanel', `<div class="cpan" style="grid-template-columns:${cols}">${list.map((c) => `<button class="ctile" data-a="cam" data-v="${esc(c.id)}" aria-label="${esc(c.name)} öffnen"><span class="no"></span><img alt="" hidden><span class="lab"><b class="cut">${esc(c.name)}</b><span class="when"></span></span></button>`).join('')}${pr ? `<button class="ctile ptile" data-a="print" aria-label="3D Druck öffnen"><span class="no">3D Druck</span><img alt="" hidden><span class="lab"><span class="row"><b class="cut pname"></b><b class="ppc"></b></span><span class="bar"><i></i></span><span class="pinfo cut"></span></span></button>` : ''}${rest > 0 ? `<button class="ctile all" data-a="cams" aria-label="Alle Kameras zeigen">Alle ${every.length}${pr ? '' : ' Kameras'}</button>` : ''}</div>`);
     if (pr) this._printTile(pr);
-    const tiles = [...this.$('campanel').querySelectorAll('.ctile')];
+    const tiles = [...this.$('campanel').querySelectorAll('.ctile[data-v]')];
     for (const c of list) {
       const el = tiles.find((x) => x.dataset.v === c.id), im = el.querySelector('img'), a = S[c.id].attributes, off = dead(S[c.id]), eufy = this._platform(c.id) === 'eufy_home_security', d = a.triggered_at && new Date(a.triggered_at);
       const url = off || !a.entity_picture || (eufy && !a.image_source) ? '' : c.id === bell ? `${a.entity_picture}&v=${Math.floor(Date.now() / 60000)}` : `${a.entity_picture}${a.image_updated ? `&v=${encodeURIComponent(a.image_updated)}` : ''}`;
@@ -1394,7 +1413,8 @@ class WandpanelCard extends HTMLElement {
 
   _renderCar(S) {
     const c = this._config.car === false ? null : this._car();
-    this.$('car').parentElement.style.display = c ? '' : 'none';
+    this.$('car').style.display = c ? '' : 'none';
+    this.$('car').parentElement.parentElement.style.display = c || !this._noEnergy ? '' : 'none';
     if (!c) return;
     const val = (id) => (id && !dead(S[id]) ? S[id].state : null), yes = (v) => ['on', '1', '1.0', 'true', 'True'].includes(v);
     const n = (id) => { const v = val(id); return v === null || v === '' || isNaN(v) ? null : Number(v); };
@@ -1417,10 +1437,10 @@ class WandpanelCard extends HTMLElement {
     const seen = val(c.seen), d = seen && new Date(seen);
     const old = d && !isNaN(d) && Date.now() - d > 864e5;
     if (old) extra.push(`Stand ${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}`);
-    this._put('car', `<div class="row"><h2>Auto</h2>${c.soc ? `<b style="font-size:20px;font-weight:600">${soc === null ? 'k. A.' : `${num(soc, 0)} %`}</b>` : ''}</div>
-      ${soc === null ? '' : `<div class="bar"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></div>`}
-      ${status || extra.length ? `<div class="small ${bad ? 'bad' : charging ? 'ok' : 'mut'}">${esc([status, ...extra].filter(Boolean).join(', '))}</div>` : ''}
-      ${opts.length ? `<div class="btns b${opts.length}">${opts.map((o) => `<button data-a="charge" data-v="${o}" class="${o === mode ? 'on' : ''}" aria-pressed="${o === mode}" ${this._want || real === null ? 'disabled' : ''}>${names[o]}</button>`).join('')}</div>` : ''}`);
+/* Die Lademodi stehen nur da, wenn das Auto angesteckt ist. Sonst nach Antippen für eine Minute. */
+    const more = plugged || !c.plugged || charging || !!this._want || (this._carUntil || 0) > Date.now();
+    this._put('car', `<button class="carl" data-a="carmore" aria-expanded="${more}"><span class="row"><h2>Auto</h2>${more ? `<span class="small cut ${bad ? 'bad' : charging ? 'ok' : 'mut'}" style="flex:1">${esc([status, ...extra].filter(Boolean).join(', '))}</span>` : ''}${c.soc ? `<b style="font-size:20px;font-weight:600">${soc === null ? 'k. A.' : `${num(soc, 0)} %`}</b>` : ''}</span>${soc === null || more ? '' : `<span class="bar" style="display:block"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></span>`}</button>
+      ${more && opts.length ? `<div class="btns b${opts.length}">${opts.map((o) => `<button data-a="charge" data-v="${o}" class="${o === mode ? 'on' : ''}" aria-pressed="${o === mode}" ${this._want || real === null ? 'disabled' : ''}>${names[o]}</button>`).join('')}</div>` : ''}${!more && (status || extra.length) ? `<div class="small ${bad ? 'bad' : charging ? 'ok' : 'mut'}">${esc([status, ...extra].filter(Boolean).join(', '))}</div>` : ''}`);
   }
 
   async _charge(v) {
@@ -1487,6 +1507,7 @@ class WandpanelCard extends HTMLElement {
       <span class="row" style="align-items:flex-start"><span class="n">${esc(r.name)}</span>${BULB}</span>
       <span class="row" style="align-items:baseline"><span class="t">${r.temp || ''}</span><span>${r.dead ? 'Nicht erreichbar' : r.on ? r.level + ' %' : 'Aus'}</span></span></button>`).join('')
       || '<div class="mut" style="padding:12px;grid-column:1/-1">Noch keine Lichter gefunden.</div>');
+    this.$('rooms').classList.toggle('tight', hv);
     this.$('rooms').classList.toggle('few', !hv && (pv ? plugs : shown).length <= 4);
     this.$('dim').parentElement.style.display = pv || hv ? 'none' : '';
     this.$('heat').style.display = hv ? '' : 'none';
@@ -1502,8 +1523,7 @@ class WandpanelCard extends HTMLElement {
     this._put('nav', (routines.length ? [] : this._scenes(sel)).map((x) => `<button data-a="scene" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('')
       + '<button data-a="alloff">Alles aus</button>'
       + routines.map((x) => `<button data-a="routine" data-v="${esc(x.id)}"><span class="cut" style="display:block">${esc(x.name)}</span></button>`).join('')
-      + `<button data-a="night" class="nightb"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6z"/><path d="M14.8 13.6a4 4 0 0 1-5-5.2 4 4 0 1 0 5 5.2z" fill="currentColor" stroke="none"/></svg><span>Gute Nacht<small>${wait ? `Alarm nach ${wait} Min.` : 'Schaltet Alarm scharf'}</small></span></button>`
-      + '<button data-a="idle">Ruhemodus</button>');
+      + `<button data-a="night" class="nightb"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6z"/><path d="M14.8 13.6a4 4 0 0 1-5-5.2 4 4 0 1 0 5 5.2z" fill="currentColor" stroke="none"/></svg><span>Gute Nacht<small>${wait ? `Alarm nach ${wait} Min.` : 'Schaltet Alarm scharf'}</small></span></button>`);
     const cals = (this._config.calendars || this._ids('calendar')).join();
     if (cals && cals !== this._calKey) { this._calKey = cals; this._loadEvents(); }
     this._subscribeTodo(false);
@@ -1526,18 +1546,16 @@ class WandpanelCard extends HTMLElement {
     const S = this._hass.states;
     const now = new Date();
     const w = this._now(), waste = this._waste(), al = this._alerts();
-    const lit = rooms.filter((r) => r.on && !r.zone).length;
     const facts = [];
-    facts.push([lit ? `${lit} ${lit === 1 ? 'Raum' : 'Räume'}` : 'Aus', lit ? 'beleuchtet' : 'Licht']);
     if ((this._heat() || {}).fault) facts.push(['Störung', 'Heizung']);
-    const net = this._net(), mb = (x) => num(x, x < 10 ? 1 : 0);
-    if (net) facts.push(net.on ? net.down === null || net.up === null ? ['Online', 'Internet', 'net'] : [`↓ ${mb(net.down)} ↑ ${mb(net.up)}`, 'Internet, Mbit/s', 'net'] : ['Offline', 'Internet', 'net bad']);
+    const net = this._net();
+    if (net && !net.on) facts.push(['Offline', 'Internet', 'net bad']);
     const doors = this._doors();
     if (doors.length) {
       const open = doors.filter((id) => S[id].state === 'on').length;
-      facts.push([open ? `${open} offen` : 'Alles zu', 'Türen und Fenster']);
+      if (open) facts.push([`${open} offen`, 'Türen und Fenster']);
     }
-    this._put('head', `<div class="when"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
+    this._put('head', `<div class="when" data-a="idle" role="button" aria-label="Ruhemodus starten" style="cursor:pointer"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
       ${waste || al.length ? `<div class="notes">${waste ? `<button class="chip waste" data-a="wasteok" aria-label="${esc(`${waste.when}: ${waste.what}. Tippen zum Ausblenden`)}"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span><b class="cut">${waste.when}: ${esc(waste.what)}</b></span></button>` : ''}${al.length ? `<button class="chip l${al[0].level}" data-a="weather"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L22 20.5H2zM12 10v5M12 17.5v.5"/></svg><span><b class="cut">${esc(al[0].name)}</b><small class="cut">${esc(this._alertTime(al[0]))}${al.length > 1 ? `, ${al.length - 1} weitere` : ''}</small></span></button>` : ''}</div>` : ''}
       <div class="facts">${w ? `<button class="wxb" data-a="weather" aria-label="Wetter öffnen">${w.icon}<span><b>${w.temp === undefined ? '' : `${num(w.temp, 0)} °C`}</b><span class="mut">${esc(w.text)}</span></span></button>` : ''}${facts.map((f) => `<div class="${f[2] || ''}"><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
       <div class="tools"><button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
@@ -1547,30 +1565,23 @@ class WandpanelCard extends HTMLElement {
     return this._ids('binary_sensor').filter((id) => ['door', 'window', 'opening', 'garage_door'].includes(this._hass.states[id].attributes.device_class) && this._platform(id) !== 'proxon_fwt' && !dead(this._hass.states[id]));
   }
 
+  /* Auf der Übersicht nur heute und morgen. Alles Weitere steht im Monat. */
   _renderCal() {
-    const base = new Date(); base.setHours(0, 0, 0, 0);
-    const days = [0, 1, 2, 3, 4].map((i) => { const d = new Date(base); d.setDate(d.getDate() + i); return d; });
+    const at = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
     const cals = this._config.calendars || this._ids('calendar');
     let body;
     if (!cals.length) body = '<div class="mut">Noch kein Kalender verbunden. Integration „Remote-Kalender“ hinzufügen.</div>';
     else if (!this._events) body = `<div class="mut">${this._calError ? 'Kalender nicht erreichbar.' : 'Termine werden geladen.'}</div>`;
     else {
-      const k = days[this._day], next = new Date(k); next.setDate(next.getDate() + 1);
-      const list = this._events.filter((e) => e.start < next && (e.end > k || (+e.start === +e.end && e.start >= k)));
-      const row = (e, from) => `<div class="ev"><b>${e.all || e.start < from ? 'Tag' : hhmm(e.start)}</b><i style="background:${e.color}"></i><div>${esc(e.title)}<br><small>${esc(e.cal)}</small></div></div>`;
-      body = list.map((e) => row(e, k)).join('') || '<div class="mut">Keine Termine.</div>';
-      if (!this._config.todo) {
-        /* Danach, was in den nächsten zwei Wochen neu beginnt. */
-        let last = '';
-        const later = this._events.filter((e) => e.start >= next).sort((a, b) => dayKey(a.start).localeCompare(dayKey(b.start)) || b.all - a.all || a.start - b.start);
-        for (const e of later) {
-          const key = dayKey(e.start);
-          if (key !== last) { const t = new Date(base); t.setDate(t.getDate() + 1); body += `<div class="evd">${key === dayKey(t) ? 'Morgen' : e.start.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>`; last = key; }
-          body += row(e, e.start);
-        }
-      }
+      const a = at(0), b = at(1), c = at(2), on = (e, x, y) => e.start < y && (e.end > x || (+e.start === +e.end && e.start >= x));
+      const long = this._events.filter((e) => e.all && e.end - e.start > 1.5 * 864e5 && on(e, a, c));
+      const name = (t) => String(t).replace(/^\s*(müll)?abfuhr\s*:\s*/i, '').replace(/\s+\d{4}( Baden-Württemberg)?$/, '');
+      const row = (e, from) => `<div class="ev" title="${esc(e.cal)}"><i style="background:${e.color}"></i><div>${esc(name(e.title))}</div><b>${e.all || e.start < from ? '' : hhmm(e.start)}</b></div>`;
+      const day = (t, x, y) => `<div class="evd">${t}</div>${this._events.filter((e) => !long.includes(e) && on(e, x, y)).sort((p, q) => q.all - p.all || p.start - q.start).map((e) => row(e, x)).join('') || '<div class="none">Nichts geplant</div>'}`;
+      const end = (e) => { const d = new Date(e.end); d.setMinutes(d.getMinutes() - 1); return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' }); };
+      body = day('Heute', a, b) + day('Morgen', b, c) + (long.length ? `<div class="evd">Läuft gerade</div>${long.map((e) => `<div class="ev long" title="${esc(e.cal)}"><i style="background:${e.color}"></i><div>${esc(name(e.title))}</div><span>bis ${end(e)}</span></div>`).join('')}` : '');
     }
-    this._put('cal', `<div class="row"><h2>Kalender</h2>${cals.length ? '<button data-a="month" style="padding:0 14px;font-weight:600">Monat</button>' : ''}</div><div class="days">${days.map((d, i) => `<button data-a="day" data-v="${i}" class="${i === this._day ? 'on' : ''}" aria-pressed="${i === this._day}"><small>${d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}</small><b>${d.getDate()}</b></button>`).join('')}</div><div class="scroll">${body}</div>`);
+    this._put('cal', `<div class="row"><h2>Termine</h2>${cals.length ? '<button data-a="month" style="padding:0 16px;font-weight:600">Monat</button>' : ''}</div><div class="scroll">${body}</div>`);
   }
 
   _renderTodo() {
@@ -1650,13 +1661,12 @@ class WandpanelCard extends HTMLElement {
     this._alarmId = id;
     this.$('wrap').classList.toggle('alarm', !!st && st.state === 'triggered');
     const water = this._leaks(), wet = water.some((i) => S[i].state === 'on'), lost = water.some((i) => dead(S[i])), smoke = this._smokes(), gone = smoke.filter((i) => dead(S[i])).length;
-    let html = `<div class="row"><h2>Alarmanlage</h2>${water.length || smoke.length ? `<span class="small ${wet ? 'bad' : lost || gone ? 'warn' : 'mut'}">${wet ? 'Wasser: NASS' : lost ? 'Wassermelder weg' : gone ? `${gone} Rauchmelder weg` : smoke.length ? (water.length ? 'Rauch, Wasser ok' : 'Rauch ok') : 'Wasser trocken'}</span>` : ''}</div>`;
+const note = wet ? 'Wasser: NASS' : lost ? 'Wassermelder weg' : gone ? `${gone} Rauchmelder weg` : '', al = st && !dead(st) ? st.state : '';
+    let html = `<div class="row"><h2>Alarmanlage</h2>${al ? `<b class="sth ${al === 'triggered' || al === 'pending' ? 'bad' : al === 'disarmed' ? 'mut' : 'ok'}">${al === 'disarmed' ? 'Aus' : ALARM[al] || esc(al)}</b>` : ''}</div>${note ? `<div class="small ${wet ? 'bad' : 'warn'}">${note}</div>` : ''}`;
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('alarm', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('alarm', 'App öffnen')}</div>`;
     else {
       const f = st.attributes.supported_features || 0;
-      const cls = st.state === 'triggered' || st.state === 'pending' ? 'bad' : st.state === 'disarmed' ? 'warn' : 'ok';
-      html += `<div class="state ${cls}">${ALARM[st.state] || esc(st.state)}</div>`;
       if (st.state === 'disarmed') {
         html += `<div class="btns">${[[1, 'home', 'Zuhause'], [4, 'night', 'Nacht'], [2, 'away', 'Weg']].filter((x) => f & x[0]).map((x) => `<button data-a="arm" data-v="${x[1]}">${x[2]}</button>`).join('')}</div>`;
       } else html += '<div class="btns"><button data-a="disarm">Unscharf schalten</button></div>';
@@ -1670,14 +1680,13 @@ class WandpanelCard extends HTMLElement {
     const st = S[id];
     this._lockId = id;
     const bell = this._bell(), rang = bell && new Date(S[bell.id].state), today = rang && !isNaN(rang) && dayKey(rang) === dayKey(new Date());
-    let html = this._config.lock_view && st && !dead(st) || today ? `<div class="row"><h2>Haustür</h2><span class="mut small">${today ? `Geklingelt ${hhmm(rang)}` : 'Nur Anzeige'}</span></div>` : '<h2>Haustür</h2>';
+const lk = st && !dead(st) ? st.state : '';
+    let html = `<div class="row"><h2>Haustür</h2>${lk ? `<b class="sth ${lk === 'locked' ? 'ok' : lk === 'jammed' ? 'bad' : 'warn'}">${LOCK[lk] || esc(lk)}</b>` : ''}</div>${today ? `<div class="small mut">Zuletzt geklingelt ${hhmm(rang)} Uhr</div>` : ''}`;
     if (!st) html += `<div class="sec"><div class="mut">Noch nicht verbunden.</div>${this._link('lock', 'App öffnen')}</div>`;
     else if (dead(st)) html += `<div class="sec"><div class="state bad">Nicht erreichbar</div>${this._link('lock', 'App öffnen')}</div>`;
     else {
-      const cls = st.state === 'locked' ? 'ok' : st.state === 'jammed' ? 'bad' : 'warn';
       const busy = ['locking', 'unlocking', 'opening'].includes(st.state);
-      if (this._config.lock_view) html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div>`;
-      else html += `<div class="state ${cls}">${LOCK[st.state] || esc(st.state)}</div><div class="btns">${busy ? '<button disabled>Bitte warten</button>' : `${st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}${this._canOpen() ? '<button data-a="open">Tür öffnen</button>' : ''}`}</div>`;
+      if (!this._config.lock_view) html += `<div class="btns">${busy ? '<button disabled>Bitte warten</button>' : `${st.state === 'locked' ? '<button data-a="unlock">Aufschließen</button>' : '<button data-a="lock">Abschließen</button>'}${this._canOpen() ? '<button data-a="open">Tür öffnen</button>' : ''}`}</div>`;
     }
     const cam = this._cams().length ? '' : this._link('camera', 'Kameras öffnen');
     if (cam) html += `<div class="sec" style="margin-top:auto">${cam}</div>`;
@@ -1774,7 +1783,7 @@ class WandpanelCard extends HTMLElement {
       this._renderEnergy(this._hass.states);
       if (!this._idle && document.visibilityState === 'visible') { this._renderCamPanel(); if (t - (this._stillsAt || 0) > 900000) this._pullStills(); }
       this._renderHead(this._all || this._rooms());
-      if (newDay) { this._day = 0; this._loadEvents(); this._renderCal(); }
+      if (newDay) { this._loadEvents(); this._renderCal(); }
       if (this._idle) this._renderIdle();
     }
     const alarm = this._hass.states[this._alarmId];
@@ -1788,7 +1797,7 @@ class WandpanelCard extends HTMLElement {
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._sheet(null); this._closeNight(); this._day = 0; this._renderCal(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._sheet(null); this._closeNight(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
@@ -2018,7 +2027,6 @@ class WandpanelCard extends HTMLElement {
       case 'camclose': this._closeCams(); break;
       case 'mday': this._showDay(v); break;
       case 'mdayoff': this.$('mday').classList.remove('show'); break;
-      case 'day': this._day = Number(v); this._renderCal(); break;
       case 'floor': this._plugView = this._heatView = false; this._floor = v || (this._floor === undefined ? undefined : null); this._sel = undefined; this._render(); break;
       case 'room': {
         const r = this._shown.find((x) => x.id === v);
@@ -2035,6 +2043,7 @@ class WandpanelCard extends HTMLElement {
         break;
       }
       case 'charge': this._charge(v); break;
+      case 'carmore': this._carUntil = (this._carUntil || 0) > Date.now() ? 0 : Date.now() + 60000; this._renderCar(this._hass.states); clearTimeout(this._carTimer); this._carTimer = setTimeout(() => this._renderCar(this._hass.states), 60500); break;
       case 'scene': this._call('scene', 'turn_on', { entity_id: v }); break;
       case 'alloff': {
         const ids = this._all.filter((r) => r.on).flatMap((r) => r.targets);
