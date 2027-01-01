@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.22
+ * Wandpanel für Home Assistant. Version 1.23
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.22.0';
+const VERSION = '1.23.0';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -315,6 +315,14 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .ptile .bar i{height:6px;background:#fff!important}
 .ptile .pinfo{display:block}
 .net{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Bewegung an einer Kamera */
+.move{position:fixed;left:16px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:33;display:none;flex-direction:column;width:min(440px,calc(100vw - 32px));padding:0;text-align:left;overflow:hidden;border-radius:var(--rad);background:var(--pan);color:var(--tx);border:2px solid var(--warn);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.move.show{display:flex}
+.move .mv{width:100%;aspect-ratio:16/9;background:#000;color:#cfd8dc;display:flex;align-items:center;justify-content:center;font-size:16px}
+.move .mv img{width:100%;height:100%;object-fit:cover;display:block}
+.move .mt{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:12px 16px}
+.move b{font-size:24px;font-weight:600}
+.move .mt span{font-size:18px;color:var(--mut);white-space:nowrap}
 /* Türklingel */
 .bell{z-index:34}
 .bell .mhead h2{font-size:34px}
@@ -483,7 +491,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._built) { this._closeBell(); this._closeCams(); this._closeNight(); this._playRadar(false); }
+    if (this._built) { this._closeBell(); this._closeMove(); this._closeCams(); this._closeNight(); this._playRadar(false); }
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
@@ -522,6 +530,7 @@ class WandpanelCard extends HTMLElement {
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="over sheet bell" id="bell" role="alertdialog" aria-modal="true" aria-label="Türklingel"><div class="mhead" id="bellhead"></div><div class="bellpic" id="bellpic"></div></div>
       <div class="over sheet bell" id="print" role="dialog" aria-modal="true" aria-label="3D Druck"><div class="mhead" id="printhead"></div><div class="bellpic" id="printpic"></div></div>
+      <button class="move" id="move" data-a="moved" aria-live="assertive"><span class="mv" id="movepic"></span><span class="mt"><b id="movename"></b><span id="movewhen"></span></span></button>
       <div class="leak" id="leak" role="alert"></div>
       <div class="leak fire" id="fire" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
@@ -1299,6 +1308,49 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
   }
 
   /* Der Zustand ist die Uhrzeit des letzten Klingelns. Nur eine neue, frische Uhrzeit löst aus. */
+  /* Meldungen der eufy Kameras, nur solange ihre HomeBase auf Abwesend steht. Zeile motion: false schaltet sie aus. */
+  _watchMove(S) {
+    if (this._config.motion === false) return;
+    const reg = this._hass.entities || {}, dev = this._hass.devices || {}, seen = this._moves || (this._moves = {});
+    for (const id of Object.keys(reg)) {
+      if (!id.startsWith('event.') || reg[id].platform !== 'eufy_home_security' || reg[id].translation_key !== 'detection' || !S[id]) continue;
+      const now = S[id].state, old = seen[id];
+      seen[id] = now;
+      if (old === undefined || old === now || dead(S[id]) || !(Math.abs(Date.now() - new Date(now)) < 90000)) continue;
+      const d = dev[reg[id].device_id] || {}, mine = (x) => reg[x].platform === 'eufy_home_security' && S[x];
+      const base = Object.keys(reg).find((x) => x.startsWith('alarm_control_panel.') && mine(x) && [d.via_device_id, d.id].includes(reg[x].device_id));
+      if (!base || S[base].state !== 'armed_away') continue;
+      const same = (k) => Object.keys(reg).find((x) => x.startsWith(k) && mine(x) && reg[x].device_id === reg[id].device_id);
+      const what = { person: 'Person', identified_person: 'Bekannte Person', stranger: 'Unbekannte Person', pet: 'Tier', vehicle: 'Fahrzeug' }[S[id].attributes.event_type] || 'Bewegung';
+      this._move = { at: +new Date(now), until: Date.now() + 90000, cam: same('camera.'), img: same('image.') };
+      this.$('movename').textContent = `${what}, ${d.name_by_user || d.name || 'Kamera'}`;
+      this.$('movewhen').textContent = hhmm(new Date(now));
+      this.$('movepic').textContent = 'Bild kommt gleich';
+      this.$('move').classList.add('show');
+      this._last = Date.now();
+    }
+    this._movePic(S);
+  }
+
+  /* Das Bild zur Meldung liefert eufy erst nach etwa 30 Sekunden. Ältere Bilder werden nicht gezeigt. */
+  _movePic(S) {
+    const m = this._move;
+    if (!m) return;
+    clearTimeout(this._moveTimer);
+    if (Date.now() > m.until) { this._closeMove(); return; }
+    this._moveTimer = setTimeout(() => this._movePic(this._hass.states), m.until - Date.now() + 50);
+    const a = m.img && S[m.img] ? S[m.img].attributes : {}, t = new Date(a.triggered_at || 0);
+    if (m.done || !a.entity_picture || t < m.at - 20000) return;
+    m.done = true;
+    const im = new Image();
+    im.alt = '';
+    im.onload = () => { if (this._move === m) { this.$('movepic').replaceChildren(im); m.until = Date.now() + 30000; this._movePic(this._hass.states); } };
+    im.onerror = () => { m.done = false; };
+    im.src = `${a.entity_picture}&v=${encodeURIComponent(S[m.img].state)}`;
+  }
+
+  _closeMove() { this._move = null; clearTimeout(this._moveTimer); this.$('move').classList.remove('show'); }
+
   _watchBell(S) {
     const b = this._bell(), now = b ? S[b.id].state : null;
     const old = this._rang;
@@ -1539,6 +1591,7 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     this._renderLock(S);
     this._renderNight();
     this._watchBell(S);
+    this._watchMove(S);
     this._tick();
   }
 
@@ -2020,6 +2073,7 @@ const lk = st && !dead(st) ? st.state : '';
         if (!this._camOpen) this._openCams();
         this._startLive(v); break;
       case 'belloff': this._closeBell(); break;
+      case 'moved': { const c = this._move && this._move.cam; this._closeMove(); this._setIdle(false); if (c) { this._openCams(); this._startLive(c); } break; }
       case 'print': this._openPrint(); break;
       case 'printoff': this._closePrint(); break;
       case 'gong': this._gong(); if (this._echoGong()) this._call('automation', 'trigger', { entity_id: this._echoGong(), skip_condition: true }).then((ok) => { if (ok) this._toast('Gong am Panel und auf dem Echo'); }); break;
