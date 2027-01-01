@@ -3,7 +3,7 @@
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.19';
+const VERSION = '1.20';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -290,6 +290,13 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .warnrow p{margin:0 0 12px}
 #wxwarn{display:grid;gap:8px}
 #wxwarn:empty{display:none}
+.ptile .lab{display:block;padding-top:26px}
+.ptile .lab .row{gap:8px}
+.ptile .lab .ppc{flex:none;font-size:20px;font-variant-numeric:tabular-nums}
+.ptile .bar{display:block;height:6px;margin:4px 0;background:rgba(255,255,255,.3)!important}
+.ptile .bar i{height:6px;background:#fff!important}
+.ptile .pinfo{display:block}
+.net{font-variant-numeric:tabular-nums;white-space:nowrap}
 /* Türklingel */
 .bell{z-index:34}
 .bell .mhead h2{font-size:34px}
@@ -311,7 +318,7 @@ nav .nightb small{display:block;font-size:14px;font-weight:500}
 .seg button{padding:0 16px;font-weight:600}
 .sw .on2{font-size:14px;color:var(--mut)}
 @media (max-width:999px){.notes{order:3;flex:1 1 100%;flex-wrap:wrap}.notes .chip{flex:1 1 auto}}
-@media (max-width:600px){.tiles{grid-template-columns:1fr 1fr}.tiles b{font-size:26px}.wrap{flex-wrap:wrap}.read{text-align:left}#wxhours .row{flex-direction:column;align-items:flex-start;gap:2px}#wxhours .read,#sobody .read{min-height:44px}.hide-s{display:none}.wxb{padding:2px 10px}}
+@media (max-width:600px){.tiles{grid-template-columns:1fr 1fr}.tiles b{font-size:26px}.wrap{flex-wrap:wrap}.read{text-align:left}#wxhours .row{flex-direction:column;align-items:flex-start;gap:2px}#wxhours .read,#sobody .read{min-height:44px}.hide-s{display:none}.wxb{padding:2px 10px}.facts{flex-wrap:wrap;gap:8px 16px}.ptile .pinfo{white-space:normal}}
 /* Punktmatrix */
 :host([data-design="matrix"]) .root{background-image:radial-gradient(#1f1f1f 1px,transparent 1.4px);background-size:14px 14px}
 :host([data-design="matrix"]) :is(.clock,.pv,.idle .big,.three b,.room .t,.two b,.facts b),.sw[data-v="matrix"] .c{font-weight:900}
@@ -479,6 +486,7 @@ class WandpanelCard extends HTMLElement {
       <div class="over idle" id="idle"></div>
       <div class="over pin" id="pin" role="dialog" aria-modal="true" aria-label="PIN eingeben"></div>
       <div class="over sheet bell" id="bell" role="alertdialog" aria-modal="true" aria-label="Türklingel"><div class="mhead" id="bellhead"></div><div class="bellpic" id="bellpic"></div></div>
+      <div class="over sheet bell" id="print" role="dialog" aria-modal="true" aria-label="3D Druck"><div class="mhead" id="printhead"></div><div class="bellpic" id="printpic"></div></div>
       <div class="leak" id="leak" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
@@ -1128,11 +1136,14 @@ class WandpanelCard extends HTMLElement {
 
   _renderCamPanel() {
     const S = this._hass.states, bell = (this._bell() || {}).cam, list = this._cams().sort((a, b) => (b.id === bell) - (a.id === bell)), box = this.$('campanel').parentElement;
-    box.style.display = list.length ? '' : 'none';
-    box.parentElement.classList.toggle('two-p', !!list.length);
-    if (!list.length) return;
-    const tall = list[0].id === bell && list.length > 1, rest = list.length - (tall ? 1 : 0), cols = rest < 3 ? rest : Math.ceil(rest / 2);
-    this._put('campanel', `<div class="cpan ${rest < 3 ? 'one' : ''}" style="grid-template-columns:${tall ? 'minmax(0,.62fr) ' : ''}repeat(${cols},minmax(0,1fr))">${list.map((c, i) => `<button class="ctile ${tall && !i ? 'tall' : ''}" data-a="cam" data-v="${esc(c.id)}" aria-label="${esc(c.name)} öffnen"><span class="no"></span><img alt="" hidden><span class="lab"><b class="cut">${esc(c.name)}</b><span class="when"></span></span></button>`).join('')}</div>`);
+    const pr = this._print();
+    box.style.display = list.length || pr ? '' : 'none';
+    box.parentElement.classList.toggle('two-p', !!(list.length || pr));
+    if (this._printOn) this._printHead();
+    if (!list.length && !pr) return;
+    const all = list.length + (pr ? 1 : 0), tall = !!list.length && list[0].id === bell && all > 1, rest = all - (tall ? 1 : 0), cols = rest < 3 ? rest : Math.ceil(rest / 2);
+    this._put('campanel', `<div class="cpan ${rest < 3 ? 'one' : ''}" style="grid-template-columns:${tall ? 'minmax(0,.62fr) ' : ''}repeat(${cols},minmax(0,1fr))">${list.map((c, i) => `<button class="ctile ${tall && !i ? 'tall' : ''}" data-a="cam" data-v="${esc(c.id)}" aria-label="${esc(c.name)} öffnen"><span class="no"></span><img alt="" hidden><span class="lab"><b class="cut">${esc(c.name)}</b><span class="when"></span></span></button>`).join('')}${pr ? `<button class="ctile ptile" ${rest > 2 && rest % 2 ? 'style="grid-column:span 2"' : ''} data-a="print" aria-label="3D Druck öffnen"><span class="no">3D Druck</span><img alt="" hidden><span class="lab"><span class="row"><b class="cut pname"></b><b class="ppc"></b></span><span class="bar"><i></i></span><span class="pinfo cut"></span></span></button>` : ''}</div>`);
+    if (pr) this._printTile(pr);
     const tiles = [...this.$('campanel').querySelectorAll('.ctile')];
     for (const c of list) {
       const el = tiles.find((x) => x.dataset.v === c.id), im = el.querySelector('img'), a = S[c.id].attributes, off = dead(S[c.id]), eufy = this._platform(c.id) === 'eufy_home_security', d = a.triggered_at && new Date(a.triggered_at);
@@ -1147,6 +1158,95 @@ class WandpanelCard extends HTMLElement {
       next.onerror = () => { if (im.hidden) el.querySelector('.no').textContent = 'Bild nicht verfügbar'; };
       next.src = url;
     }
+  }
+
+  /* ---------- 3D Drucker ---------- */
+
+  /* Zeigt sich nur, solange gedruckt wird. Die Werte kommen aus dem Modul Bambu Lab. */
+  _print() {
+    if (this._config.printer === false) return null;
+    const reg = this._hass.entities || {}, S = this._hass.states;
+    const ids = Object.keys(reg).filter((id) => reg[id].platform === 'bambu_lab' && S[id]);
+    const st = ids.find((id) => reg[id].translation_key === 'print_status' && ['running', 'pause', 'prepare', 'slicing', 'init'].includes(S[id].state));
+    if (!st) return null;
+    const get = (k) => { const id = ids.find((x) => reg[x].translation_key === k && reg[x].device_id === reg[st].device_id); return id && !dead(S[id]) ? S[id] : null; };
+    const n = (k) => { const x = get(k); return x && x.state !== '' && !isNaN(x.state) ? Number(x.state) : null; };
+    const left = get('remaining_time'), ms = left && !isNaN(left.state) ? left.state * ({ h: 3600000, min: 60000, s: 1000, d: 864e5 }[left.attributes.unit_of_measurement] || 60000) : 0;
+    const end = ms > 0 ? new Date(Date.parse(left.last_updated) + ms) : null;
+    const cam = ids.find((id) => id.startsWith('camera.') && !dead(S[id]) && S[id].attributes.entity_picture);
+    return { state: S[st].state, name: String((get('subtask_name') || {}).state || 'Druck').replace(/_+/g, ' ').replace(/\.(3mf|gcode)+$/i, ''), pc: n('print_progress'), layer: n('current_layer'), layers: n('total_layers'), end, pic: cam ? S[cam].attributes.entity_picture : null };
+  }
+
+  _printText(p) {
+    if (p.state === 'pause') return 'Pausiert';
+    if (p.state !== 'running') return 'Wird vorbereitet';
+    if (!p.end) return 'Druckt';
+    const d = dayKey(p.end) === dayKey(new Date()) ? '' : `${p.end.toLocaleDateString('de-DE', { weekday: 'short' })} `;
+    return `fertig etwa ${d}${hhmm(p.end)}`;
+  }
+
+  _printTile(p) {
+    const el = this.$('campanel').querySelector('.ptile'), im = el.querySelector('img'), set = (c, t) => { const x = el.querySelector(c); if (x.textContent !== t) x.textContent = t; };
+    set('.pname', p.name); set('.ppc', p.pc === null ? '' : `${num(p.pc, 0)} %`); set('.pinfo', this._printText(p));
+    el.querySelector('.bar i').style.width = `${Math.max(0, Math.min(100, p.pc || 0))}%`;
+    const key = p.pic ? Math.floor(Date.now() / 60000) : 0;
+    if (!key || im.dataset.key === String(key)) return;
+    im.dataset.key = key;
+    const url = `${p.pic}&v=${key}`, next = new Image();
+    next.onload = () => { if (im.dataset.key === String(key)) { im.src = url; im.hidden = false; } };
+    next.src = url;
+  }
+
+  _openPrint() {
+    if (!this._print()) return;
+    this._printOn = { until: Date.now() + 120000 };
+    this._last = Date.now();
+    this._printHead();
+    this.$('printpic').innerHTML = '<span>Bild wird geladen</span>';
+    this.$('print').classList.add('show');
+    this._printPic();
+  }
+
+  _printHead() {
+    const p = this._print();
+    if (!p) { this._closePrint(); return; }
+    this._put('printhead', `<div style="flex:1;min-width:0"><h2 class="cut">${esc(p.name)}</h2><div class="mut">${esc([p.pc === null ? '' : `${num(p.pc, 0)} %`, this._printText(p), p.layers ? `Schicht ${num(p.layer || 0, 0)} von ${num(p.layers, 0)}` : ''].filter(Boolean).join(', '))}</div></div><button class="on" data-a="printoff">Schließen</button>`);
+  }
+
+  _printPic() {
+    clearTimeout(this._printTimer);
+    const on = this._printOn;
+    if (!on) return;
+    const p = this._print();
+    if (!p || Date.now() > on.until) { this._closePrint(); return; }
+    const again = (ms) => { if (this._printOn === on) { clearTimeout(this._printTimer); this._printTimer = setTimeout(() => this._printPic(), ms); } };
+    if (!p.pic) { this.$('printpic').textContent = 'Kein Kamerabild vorhanden'; again(5000); return; }
+    const im = new Image();
+    im.alt = 'Kamerabild des 3D Druckers';
+    im.onload = () => { if (this._printOn === on) this.$('printpic').replaceChildren(im); again(2000); };
+    im.onerror = () => { const x = this.$('printpic'); if (this._printOn === on && !x.querySelector('img')) x.textContent = 'Bild kommt noch nicht. Neuer Versuch läuft.'; again(4000); };
+    im.src = `${p.pic}&v=${Date.now()}`;
+    this._printTimer = setTimeout(() => this._printPic(), 15000);
+  }
+
+  _closePrint() {
+    this._printOn = null;
+    clearTimeout(this._printTimer);
+    this.$('print').classList.remove('show');
+    this._last = Date.now();
+  }
+
+  /* ---------- Internet ---------- */
+
+  /* Die FRITZ!Box meldet Status und Tempo über UPnP im Heimnetz. */
+  _net() {
+    if (this._config.internet === false) return null;
+    const reg = this._hass.entities || {}, S = this._hass.states;
+    const ids = Object.keys(reg).filter((id) => reg[id].platform === 'upnp' && S[id]);
+    const st = ids.find((id) => id.startsWith('binary_sensor.'));
+    if (!st || dead(S[st])) return null;
+    const rate = (k) => { const id = ids.find((x) => reg[x].translation_key === k), x = id && S[id]; if (!x || isNaN(x.state)) return null; return x.state * ({ 'B/s': 8e-6, 'kB/s': 8e-3, 'KiB/s': 8.192e-3, 'MB/s': 8, 'MiB/s': 8.388608, 'kbit/s': 1e-3, 'Mbit/s': 1 }[x.attributes.unit_of_measurement] || 0); };
+    return { on: S[st].state === 'on', down: rate('download_speed'), up: rate('upload_speed') };
   }
 
   /* ---------- Türklingel ---------- */
@@ -1404,6 +1504,8 @@ class WandpanelCard extends HTMLElement {
     const facts = [];
     facts.push([lit ? `${lit} ${lit === 1 ? 'Raum' : 'Räume'}` : 'Aus', lit ? 'beleuchtet' : 'Licht']);
     if ((this._heat() || {}).fault) facts.push(['Störung', 'Heizung']);
+    const net = this._net(), mb = (x) => num(x, x < 10 ? 1 : 0);
+    if (net) facts.push(net.on ? net.down === null || net.up === null ? ['Online', 'Internet', 'net'] : [`↓ ${mb(net.down)} ↑ ${mb(net.up)}`, 'Internet, Mbit/s', 'net'] : ['Offline', 'Internet', 'net bad']);
     const doors = this._doors();
     if (doors.length) {
       const open = doors.filter((id) => S[id].state === 'on').length;
@@ -1411,7 +1513,7 @@ class WandpanelCard extends HTMLElement {
     }
     this._put('head', `<div class="when"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
       ${waste || al.length ? `<div class="notes">${waste ? `<button class="chip waste" data-a="wasteok" aria-label="${esc(`${waste.when}: ${waste.what}. Tippen zum Ausblenden`)}"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span><b class="cut">${waste.when}: ${esc(waste.what)}</b></span></button>` : ''}${al.length ? `<button class="chip l${al[0].level}" data-a="weather"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L22 20.5H2zM12 10v5M12 17.5v.5"/></svg><span><b class="cut">${esc(al[0].name)}</b><small class="cut">${esc(this._alertTime(al[0]))}${al.length > 1 ? `, ${al.length - 1} weitere` : ''}</small></span></button>` : ''}</div>` : ''}
-      <div class="facts">${w ? `<button class="wxb" data-a="weather" aria-label="Wetter öffnen">${w.icon}<span><b>${w.temp === undefined ? '' : `${num(w.temp, 0)} °C`}</b><span class="mut">${esc(w.text)}</span></span></button>` : ''}${facts.map((f) => `<div><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
+      <div class="facts">${w ? `<button class="wxb" data-a="weather" aria-label="Wetter öffnen">${w.icon}<span><b>${w.temp === undefined ? '' : `${num(w.temp, 0)} °C`}</b><span class="mut">${esc(w.text)}</span></span></button>` : ''}${facts.map((f) => `<div class="${f[2] || ''}"><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
       <div class="tools"><button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
   }
 
@@ -1529,7 +1631,7 @@ class WandpanelCard extends HTMLElement {
 
   _cams() {
     const hide = this._config.hide_cameras || [], S = this._hass.states, bell = (this._bell() || {}).cam;
-    return (this._config.cameras || this._ids('camera')).filter((id) => S[id]).map((id) => {
+    return (this._config.cameras || this._ids('camera').filter((id) => this._platform(id) !== 'bambu_lab')).filter((id) => S[id]).map((id) => {
       const d = (this._hass.devices || {})[((this._hass.entities || {})[id] || {}).device_id];
       return { id, name: id === bell ? 'Türklingel' : (d && (d.name_by_user || d.name)) || S[id].attributes.friendly_name || id };
     }).filter((c) => !hide.includes(c.id) && !hide.includes(c.name)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -1851,6 +1953,8 @@ class WandpanelCard extends HTMLElement {
         if (!this._camOpen) this._openCams();
         this._startLive(v); break;
       case 'belloff': this._closeBell(); break;
+      case 'print': this._openPrint(); break;
+      case 'printoff': this._closePrint(); break;
       case 'gong': this._gong(); if (this._echoGong()) this._call('automation', 'trigger', { entity_id: this._echoGong(), skip_condition: true }).then((ok) => { if (ok) this._toast('Gong am Panel und auf dem Echo'); }); break;
       case 'camback': this._stopLive(); this._renderCams(); break;
       case 'camclose': this._closeCams(); break;
