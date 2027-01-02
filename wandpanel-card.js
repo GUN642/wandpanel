@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.24
+ * Wandpanel für Home Assistant. Version 1.25
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.24.0';
+const VERSION = '1.25.0';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -1458,11 +1458,20 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     const [heim, ...parts] = await Promise.all([this._houseGet('haus3d_heim'), ...Array.from({ length: m.n }, (_, i) => this._houseGet(`haus3d_${i}`))]);
     const bin = Uint8Array.from(atob(parts.join('')), (c) => c.charCodeAt(0));
     let html = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    const state = JSON.stringify(JSON.stringify({ ver: 2, echt: false, floor: 'eg', licht: this._houseNight() ? 'nacht' : 'tag' }));
-    const shim = `<script>(()=>{const m={haus3d:${state}};Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]}}})})()</scr` + 'ipt>';
+    const shim = `<script>(()=>{const m=/*STAND*/,z=(k,v)=>parent.postMessage({haus3d:'merken',k,v},'*');Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v);z(k,m[k])},removeItem:k=>{delete m[k];z(k,null)}}})})()</scr` + 'ipt>';
     html = /<head[^>]*>/.test(html) ? html.replace(/<head[^>]*>/, (x) => x + shim) : html.replace(/^(\s*<!doctype[^>]*>)?/i, (x) => x + shim);
     const i = html.lastIndexOf('</body>'), add = '<script>' + String(heim || '').replace(/<\/script/gi, '<\\/script') + '</scr' + 'ipt>';
     return i < 0 ? html + add : html.slice(0, i) + add + html.slice(i);
+  }
+
+  /* Eigene Änderungen am Modell, zum Beispiel Farben oder Planung, merkt sich dieses Gerät. */
+  _houseMem() { try { return JSON.parse(localStorage.getItem('wandpanel-haus3d')) || {}; } catch (e) { return {}; } }
+
+  _houseState() {
+    const m = this._houseMem(); let st = {};
+    try { st = JSON.parse(m.haus3d) || {}; } catch (e) { /* noch nichts gemerkt */ }
+    m.haus3d = JSON.stringify({ ...st, ver: 2, echt: false, floor: 'eg', view: 'orbit', lot: false, tape: false, licht: this._houseNight() ? 'nacht' : 'tag' });
+    return JSON.stringify(m).replace(/</g, '\\u003c');
   }
 
   async _houseOpen() {
@@ -1476,7 +1485,7 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
       this._houseDoc = this._houseDoc || await this._houseLoad();
       if (!this._houseOn || this._houseFrame) return;
       const fr = this._houseFrame = document.createElement('iframe');
-      fr.setAttribute('sandbox', 'allow-scripts'); fr.title = 'Haus in 3D'; fr.srcdoc = this._houseDoc;
+      fr.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals'); fr.allow = 'clipboard-write; web-share'; fr.title = 'Haus in 3D'; fr.srcdoc = this._houseDoc.replace('/*STAND*/', () => this._houseState());
       if (!this._houseEar) { this._houseEar = (e) => this._houseHear(e); window.addEventListener('message', this._houseEar); }
       box.querySelector('.hm').after(fr);
     } catch (e) { const t = box.querySelector('.hm'); if (t) t.textContent = 'Das Hausmodell lässt sich gerade nicht laden.'; }
@@ -1488,6 +1497,7 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     if (d.haus3d === 'bereit') { const t = this.$('house').querySelector('.hm'); if (t) t.remove(); this._houseReady = true; this._houseSent = ''; this._houseSend(); }
     else if (d.haus3d === 'da') { this._last = Date.now(); }
     else if (d.haus3d === 'fehler') { const t = this.$('house').querySelector('.hm'); if (t) t.textContent = 'Dieses Gerät kann das Modell nicht darstellen.'; }
+    else if (d.haus3d === 'merken' && typeof d.k === 'string') { try { const m = this._houseMem(); if (d.v === null) delete m[d.k]; else m[d.k] = String(d.v); localStorage.setItem('wandpanel-haus3d', JSON.stringify(m)); } catch (x) { /* Speicher voll oder gesperrt */ } }
     /* Aus dem Modell heraus geht nur eines: Licht schalten. */
     else if (d.haus3d === 'schalten') { this._last = Date.now(); const r = this._rooms().find((x) => x.name === d.raum); if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets }); }
   }
