@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.23
+ * Wandpanel für Home Assistant. Version 1.24
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.23.0';
+const VERSION = '1.24.0';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -257,6 +257,11 @@ nav button{border-radius:var(--rb);min-height:56px;font-size:18px;font-weight:60
 .chip small{font-size:14px;display:block}
 .wxb{display:flex;align-items:center;gap:10px;padding:2px 12px;text-align:left;min-height:52px}
 .idle .note{font-size:5.4vw;line-height:1.1;font-weight:600;color:var(--itx)}
+/* 3D Haus */
+.house{background:#000;z-index:25}
+.house iframe{border:0;width:100%;height:100%;display:block}
+.house .hx{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));z-index:2;width:56px;height:56px;border-radius:50%;padding:0;background:rgba(40,43,46,.9);color:#fff;display:flex;align-items:center;justify-content:center}
+.house .hm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfd8dc;font-size:19px;padding:24px;text-align:center}
 /* Vollbildseiten */
 .sheet{background:var(--bg);color:var(--tx);font-family:var(--font),-apple-system,'Helvetica Neue',sans-serif;font-size:16px;line-height:1.35;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;overflow-y:auto}
 .sheet .mhead svg{flex:none}
@@ -480,7 +485,7 @@ class WandpanelCard extends HTMLElement {
   connectedCallback() {
     if (this._hass && !this._built) this._build();
     this._timer = setInterval(() => this._tick(), 1000);
-    this._calTimer = setInterval(() => { this._loadEvents(); if (this._month) this._loadMonth(); }, 300000);
+    this._calTimer = setInterval(() => { this._loadEvents(); if (this._built) this._houseCheck(); if (this._month) this._loadMonth(); }, 300000);
     this._resize = () => { this._renderMonth(); if (this._built && this.$('weather').classList.contains('show')) this._renderWeather(); if (this._built && this.$('solar').classList.contains('show')) this._renderSolar(); };
     window.addEventListener('resize', this._resize);
     this._pullTimer = setInterval(() => this._pullCalendars(), 1800000);
@@ -491,7 +496,7 @@ class WandpanelCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._built) { this._closeBell(); this._closeMove(); this._closeCams(); this._closeNight(); this._playRadar(false); }
+    if (this._built) { this._closeBell(); this._closeMove(); this._closeCams(); this._closeNight(); this._playRadar(false); this._houseClose(); this._houseDrop(); if (this._houseEar) window.removeEventListener('message', this._houseEar); this._houseEar = null; }
     clearInterval(this._timer);
     clearInterval(this._calTimer);
     clearInterval(this._pullTimer);
@@ -523,6 +528,7 @@ class WandpanelCard extends HTMLElement {
       <div class="over month" id="month" role="dialog" aria-modal="true" aria-label="Monatsansicht"><div class="mhead" id="mhead"></div><div class="mlegend" id="mlegend"></div><div class="mdow">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d, i) => `<span class="${i > 4 ? 'we' : ''}">${d}</span>`).join('')}</div><div id="mgrid"></div><div class="mday" id="mday"></div></div>
       <div class="over cams" id="cams" role="dialog" aria-modal="true" aria-label="Kameras"><div class="mhead" id="camhead"></div><div class="cgrid" id="camgrid"></div><div class="clive" id="camlive" style="display:none"></div></div>
       <div class="over sheet" id="weather" role="dialog" aria-modal="true" aria-label="Wetter"><div class="mhead" id="wxhead"></div><div id="wxwarn"></div><div class="wxgrid"><div class="wxl"><section class="card" id="wxhours"></section><section class="card"><h2>Nächste Tage</h2><div class="wdays" id="wxdays"></div></section></div><section class="card radar" id="wxradar"></section></div><div class="mut small">Vorhersage: DWD ICON-D2 über Open-Meteo, ab dem dritten Tag ICON-EU und ICON. Radar und Warnungen: Deutscher Wetterdienst.</div></div>
+      <div class="over house" id="house" role="dialog" aria-modal="true" aria-label="Haus in 3D"></div><input type="file" id="housefile" accept=".html,text/html" hidden aria-label="Hausmodell Datei">
       <div class="over sheet" id="solar" role="dialog" aria-modal="true" aria-label="Solar heute"><div class="mhead" id="sohead"></div><section class="card" id="sobody"></section></div>
       <div class="over night" id="night" role="dialog" aria-modal="true" aria-label="Gute Nacht"></div>
       <div class="over designs" id="designs" role="dialog" aria-modal="true" aria-label="Design wählen"></div>
@@ -535,6 +541,8 @@ class WandpanelCard extends HTMLElement {
       <div class="leak fire" id="fire" role="alert"></div>
       <div class="toast" id="toast" role="status"></div></div>`;
     this.shadowRoot.addEventListener('click', (e) => this._click(e));
+    this.$('housefile').addEventListener('change', async (e) => { const q = e.target.files[0]; e.target.value = ''; if (q) try { await this._houseStore(q); } catch (x) { this._toast('Hausmodell konnte nicht gespeichert werden.'); } });
+    setTimeout(() => this._houseCheck(), 1500);
     ['pointermove', 'pointerdown'].forEach((e) => this.shadowRoot.addEventListener(e, (x) => this._probe(x), { passive: true }));
     this.$('addform').addEventListener('submit', (e) => { e.preventDefault(); this._addTodo(); });
     const dim = this.$('dim');
@@ -600,7 +608,7 @@ class WandpanelCard extends HTMLElement {
     const a = this._auto(), cur = a.on ? a[this._slot] : this._design;
     const seg = (k, t) => `<button data-a="dslot" data-v="${k}" class="${this._slot === k ? 'on' : ''}" aria-pressed="${this._slot === k}">${t}: ${DESIGNS[a[k]].name}</button>`;
     this._put('designs', `<div class="box"><div class="row"><h2>Design wählen</h2><button data-a="autodesign" class="${a.on ? 'on' : ''}" aria-pressed="${a.on}" style="padding:0 16px;font-weight:600">Automatik ${a.on ? 'an' : 'aus'}</button></div>
-      ${a.on ? `<div class="seg">${seg('day', 'Tag')}${seg('night', 'Abend')}</div>` : ''}<div class="swl">${Object.entries(DESIGNS).map(([k, d]) => `<button class="sw ${k === cur ? 'cur' : ''}" data-a="setdesign" data-v="${k}" aria-pressed="${k === cur}"><span class="c">12:30</span><span class="g"><span></span><span></span></span><b>${d.name}</b></button>`).join('')}</div><div class="mut">${a.on ? 'Wechselt bei Sonnenaufgang und Sonnenuntergang. ' : ''}Gilt nur für dieses Gerät.</div><button data-a="designoff" style="font-weight:600">${a.on ? 'Fertig' : 'Abbrechen'}</button></div>`);
+      ${a.on ? `<div class="seg">${seg('day', 'Tag')}${seg('night', 'Abend')}</div>` : ''}<div class="swl">${Object.entries(DESIGNS).map(([k, d]) => `<button class="sw ${k === cur ? 'cur' : ''}" data-a="setdesign" data-v="${k}" aria-pressed="${k === cur}"><span class="c">12:30</span><span class="g"><span></span><span></span></span><b>${d.name}</b></button>`).join('')}</div><div class="mut">${a.on ? 'Wechselt bei Sonnenaufgang und Sonnenuntergang. ' : ''}Gilt nur für dieses Gerät.</div>${this._hass.user && this._hass.user.is_admin ? `<button data-a="houseload">3D Haus: ${this._houseMeta ? 'neue Datei laden' : 'Datei laden'}</button>` : ''}<button data-a="designoff" style="font-weight:600">${a.on ? 'Fertig' : 'Abbrechen'}</button></div>`);
   }
 
   _setDesign(d) {
@@ -1433,6 +1441,99 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     if (back && this._idle) this._renderIdle();
   }
 
+  /* ---------- Haus in 3D ----------
+     Modell und Smart Home Schicht liegen im Speicher von Home Assistant, nur für angemeldete Geräte.
+     haus3d: { n, at, name, size }, Teile haus3d_0 …, Schicht haus3d_heim. Das Modell läuft in einem abgeschotteten Rahmen. */
+  _houseGet(key) { return this._hass.callWS({ type: 'frontend/get_system_data', key }).then((x) => x.value); }
+
+  _houseSet(key, value) { return this._hass.callWS({ type: 'frontend/set_system_data', key, value }); }
+
+  async _houseCheck() {
+    try { const m = await this._houseGet('haus3d'); if (JSON.stringify(m) !== JSON.stringify(this._houseMeta || null)) { this._houseMeta = m; this._houseDoc = null; this._houseDrop(); this._render(); } } catch (e) { /* ältere HA Version ohne diesen Speicher */ }
+  }
+
+  async _houseLoad() {
+    const m = this._houseMeta = await this._houseGet('haus3d');
+    if (!m) throw new Error('kein Modell');
+    const [heim, ...parts] = await Promise.all([this._houseGet('haus3d_heim'), ...Array.from({ length: m.n }, (_, i) => this._houseGet(`haus3d_${i}`))]);
+    const bin = Uint8Array.from(atob(parts.join('')), (c) => c.charCodeAt(0));
+    let html = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const state = JSON.stringify(JSON.stringify({ ver: 2, echt: false, floor: 'eg', licht: this._houseNight() ? 'nacht' : 'tag' }));
+    const shim = `<script>(()=>{const m={haus3d:${state}};Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]}}})})()</scr` + 'ipt>';
+    html = /<head[^>]*>/.test(html) ? html.replace(/<head[^>]*>/, (x) => x + shim) : html.replace(/^(\s*<!doctype[^>]*>)?/i, (x) => x + shim);
+    const i = html.lastIndexOf('</body>'), add = '<script>' + String(heim || '').replace(/<\/script/gi, '<\\/script') + '</scr' + 'ipt>';
+    return i < 0 ? html + add : html.slice(0, i) + add + html.slice(i);
+  }
+
+  async _houseOpen() {
+    const box = this.$('house');
+    clearTimeout(this._houseTimer);
+    box.classList.add('show');
+    this._houseOn = true; this._last = Date.now();
+    if (this._houseFrame) { this._houseSent = ''; this._houseSend(); return; }
+    box.innerHTML = '<div class="hm">Das Haus wird geladen</div><button class="hx" data-a="houseoff" aria-label="Haus schließen"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    try {
+      this._houseDoc = this._houseDoc || await this._houseLoad();
+      if (!this._houseOn || this._houseFrame) return;
+      const fr = this._houseFrame = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-scripts'); fr.title = 'Haus in 3D'; fr.srcdoc = this._houseDoc;
+      if (!this._houseEar) { this._houseEar = (e) => this._houseHear(e); window.addEventListener('message', this._houseEar); }
+      box.querySelector('.hm').after(fr);
+    } catch (e) { const t = box.querySelector('.hm'); if (t) t.textContent = 'Das Hausmodell lässt sich gerade nicht laden.'; }
+  }
+
+  _houseHear(e) {
+    if (!this._houseFrame || e.source !== this._houseFrame.contentWindow || !e.data) return;
+    const d = e.data;
+    if (d.haus3d === 'bereit') { const t = this.$('house').querySelector('.hm'); if (t) t.remove(); this._houseReady = true; this._houseSent = ''; this._houseSend(); }
+    else if (d.haus3d === 'da') { this._last = Date.now(); }
+    else if (d.haus3d === 'fehler') { const t = this.$('house').querySelector('.hm'); if (t) t.textContent = 'Dieses Gerät kann das Modell nicht darstellen.'; }
+    /* Aus dem Modell heraus geht nur eines: Licht schalten. */
+    else if (d.haus3d === 'schalten') { this._last = Date.now(); const r = this._rooms().find((x) => x.name === d.raum); if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets }); }
+  }
+
+  _houseNight() { const s = this._hass.states['sun.sun']; return !!s && s.state === 'below_horizon'; }
+
+  _houseSend() {
+    if (!this._houseOn || !this._houseReady || !this._houseFrame) return;
+    const S = this._hass.states, c = { solar: 'sensor.senec_solar_generated_power', ...(this._config.energy || {}) }, car = this._car(), lk = S[this._lockId], heat = this._heat(), pv = this._watt(c.solar);
+    const v = { licht: {}, temp: {}, night: this._houseNight(), lock: lk && !dead(lk) ? lk.state : null, pv: pv === null ? null : `${num(Math.abs(pv) / 1000, 1)} kW`, soc: car && car.soc && !dead(S[car.soc]) ? Math.round(Number(S[car.soc].state)) : null, laedt: !!(car && car.power && Number((S[car.power] || {}).state) >= 100) };
+    for (const r of this._rooms()) v.licht[r.name] = { on: r.on, level: r.level, dead: r.dead };
+    for (const r of heat ? heat.rooms : []) if (!r.dead && typeof r.now === 'number') v.temp[r.name] = num(r.now, 1);
+    const j = JSON.stringify(v);
+    if (j === this._houseSent) return;
+    this._houseSent = j;
+    this._houseFrame.contentWindow.postMessage({ haus3d: 'werte', v }, '*');
+  }
+
+  /* Nach zwei Minuten wird der Rahmen ganz entfernt, damit das iPad nicht weiter rechnet. */
+  _houseClose() {
+    if (!this._houseOn) return;
+    this._houseOn = false; this._last = Date.now();
+    this.$('house').classList.remove('show');
+    clearTimeout(this._houseTimer);
+    this._houseTimer = setTimeout(() => { if (!this._houseOn) this._houseDrop(); }, 120000);
+  }
+
+  _houseDrop() { if (this._houseFrame) this._houseFrame.remove(); this._houseFrame = null; this._houseReady = false; }
+
+  /* Neues Modell einspielen: die Datei aus der App, unverändert. Die großen Fototexturen braucht das Panel nicht. */
+  async _houseStore(file) {
+    let t = await file.text();
+    if (!t.includes('window.PLAN') || !t.includes('window.__h')) { this._toast('Das ist keine Datei vom Hausmodell.'); return false; }
+    this._toast('Hausmodell wird gespeichert');
+    const a = t.indexOf('window.TX='), x = a < 0 ? -1 : t.lastIndexOf('<script', a), y = a < 0 ? -1 : t.indexOf('</script>', a);
+    if (x >= 0 && y > a) t = t.slice(0, x) + '<script>window.TX={}' + t.slice(y);
+    const bin = new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    let s = ''; for (let i = 0; i < bin.length; i += 30000) s += String.fromCharCode(...bin.subarray(i, i + 30000));
+    const b = btoa(s), size = 400000, n = Math.ceil(b.length / size);
+    for (let i = 0; i < n; i++) await this._houseSet(`haus3d_${i}`, b.slice(i * size, (i + 1) * size));
+    await this._houseSet('haus3d', { n, at: new Date().toISOString(), name: file.name, size: t.length });
+    this._houseDoc = null; this._houseDrop(); await this._houseCheck();
+    this._toast('Hausmodell ist aktualisiert');
+    return true;
+  }
+
   /* ---------- Vollbildseiten Wetter und Solar ---------- */
 
   _sheet(id) { for (const x of ['weather', 'solar']) this.$(x).classList.toggle('show', x === id); if (id !== 'weather') this._playRadar(false); }
@@ -1584,6 +1685,7 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     this._renderEnergy(S);
     this._renderCams();
     this._renderCamPanel();
+    this._houseSend();
     this._renderCar(S);
     this._renderLeak(S);
     this._renderFire(S);
@@ -1611,7 +1713,7 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     this._put('head', `<div class="when" data-a="idle" role="button" aria-label="Ruhemodus starten" style="cursor:pointer"><div class="clock">${hhmm(now)}</div><div><b>${now.toLocaleDateString('de-DE', { weekday: 'long' })}</b><span class="mut">${now.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div></div>
       ${waste || al.length ? `<div class="notes">${waste ? `<button class="chip waste" data-a="wasteok" aria-label="${esc(`${waste.when}: ${waste.what}. Tippen zum Ausblenden`)}"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span><b class="cut">${waste.when}: ${esc(waste.what)}</b></span></button>` : ''}${al.length ? `<button class="chip l${al[0].level}" data-a="weather"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L22 20.5H2zM12 10v5M12 17.5v.5"/></svg><span><b class="cut">${esc(al[0].name)}</b><small class="cut">${esc(this._alertTime(al[0]))}${al.length > 1 ? `, ${al.length - 1} weitere` : ''}</small></span></button>` : ''}</div>` : ''}
       <div class="facts">${w ? `<button class="wxb" data-a="weather" aria-label="Wetter öffnen">${w.icon}<span><b>${w.temp === undefined ? '' : `${num(w.temp, 0)} °C`}</b><span class="mut">${esc(w.text)}</span></span></button>` : ''}${facts.map((f) => `<div class="${f[2] || ''}"><b>${esc(f[0])}</b><span class="mut">${esc(f[1])}</span></div>`).join('')}
-      <div class="tools"><button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
+      <div class="tools">${this._houseMeta ? `<button class="tool" data-a="house" aria-label="Haus in 3D"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg></button>` : ''}<button class="tool" data-a="design" aria-label="Design wählen"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button><button class="menu" data-a="menu" aria-label="Home Assistant Menü zeigen"><svg aria-hidden="true" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></div>`);
   }
 
   _doors() {
@@ -1850,7 +1952,7 @@ const lk = st && !dead(st) ? st.state : '';
   _setIdle(on) {
     this._idle = on;
     this._last = Date.now();
-    if (on) { this._closeMonth(); this._closeCams(); this.$('designs').classList.remove('show'); this._sheet(null); this._closeNight(); this._renderIdle(); }
+    if (on) { this._closeMonth(); this._closeCams(); this._houseClose(); this.$('designs').classList.remove('show'); this._sheet(null); this._closeNight(); this._renderIdle(); }
     this.$('idle').classList.toggle('show', on);
   }
 
@@ -2111,6 +2213,9 @@ const lk = st && !dead(st) ? st.state : '';
       case 'nightoff': this._closeNight(); break;
       case 'weather': this._openWeather(); break;
       case 'solar': this._openSolar(); break;
+      case 'house': this._houseOpen(); break;
+      case 'houseoff': this._houseClose(); break;
+      case 'houseload': this.$('housefile').click(); break;
       case 'sheetoff': this._sheet(null); break;
       case 'play': this._playRadar(!this._playing); break;
       case 'autodesign': { const x = this._auto(); x.on = !x.on; this._saveAuto(); break; }
