@@ -1,9 +1,9 @@
 /*
- * Wandpanel für Home Assistant. Version 1.25
+ * Wandpanel für Home Assistant. Version 1.26
  * Findet Räume, Lichter, Kalender, Aufgaben, Wetter, Alarmanlage und Schloss selbst.
  * Einbau: Ressource (JavaScript-Modul), danach Karte "type: custom:wandpanel-card".
  */
-const VERSION = '1.25.0';
+const VERSION = '1.26.0';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -1452,12 +1452,14 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     try { const m = await this._houseGet('haus3d'); if (JSON.stringify(m) !== JSON.stringify(this._houseMeta || null)) { this._houseMeta = m; this._houseDoc = null; this._houseDrop(); this._render(); } } catch (e) { /* ältere HA Version ohne diesen Speicher */ }
   }
 
-  async _houseLoad() {
+  /* Mit echt kommen die Fototexturen dazu. Sie liegen getrennt, damit das Modell sonst schnell startet. */
+  async _houseLoad(echt) {
     const m = this._houseMeta = await this._houseGet('haus3d');
     if (!m) throw new Error('kein Modell');
     const [heim, ...parts] = await Promise.all([this._houseGet('haus3d_heim'), ...Array.from({ length: m.n }, (_, i) => this._houseGet(`haus3d_${i}`))]);
-    const bin = Uint8Array.from(atob(parts.join('')), (c) => c.charCodeAt(0));
-    let html = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const open = (p) => new Response(new Blob([Uint8Array.from(atob(p.join('')), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    let html = await open(parts);
+    if (echt && m.tx) { const tx = await open(await Promise.all(Array.from({ length: m.tx }, (_, i) => this._houseGet(`haus3d_tx_${i}`)))); html = html.replace('<script>window.TX={}</script>', () => `<script>${tx}</script>`); }
     const shim = `<script>(()=>{const m=/*STAND*/,z=(k,v)=>parent.postMessage({haus3d:'merken',k,v},'*');Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v);z(k,m[k])},removeItem:k=>{delete m[k];z(k,null)}}})})()</scr` + 'ipt>';
     html = /<head[^>]*>/.test(html) ? html.replace(/<head[^>]*>/, (x) => x + shim) : html.replace(/^(\s*<!doctype[^>]*>)?/i, (x) => x + shim);
     const i = html.lastIndexOf('</body>'), add = '<script>' + String(heim || '').replace(/<\/script/gi, '<\\/script') + '</scr' + 'ipt>';
@@ -1467,14 +1469,16 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
   /* Eigene Änderungen am Modell, zum Beispiel Farben oder Planung, merkt sich dieses Gerät. */
   _houseMem() { try { return JSON.parse(localStorage.getItem('wandpanel-haus3d')) || {}; } catch (e) { return {}; } }
 
-  _houseState() {
+  _houseReal() { try { return !!(this._houseMeta && this._houseMeta.tx) && JSON.parse(this._houseMem().haus3d).echt === true; } catch (e) { return false; } }
+
+  _houseState(echt, keep) {
     const m = this._houseMem(); let st = {};
     try { st = JSON.parse(m.haus3d) || {}; } catch (e) { /* noch nichts gemerkt */ }
-    m.haus3d = JSON.stringify({ ...st, ver: 2, echt: false, floor: 'eg', view: 'orbit', lot: false, tape: false, licht: this._houseNight() ? 'nacht' : 'tag' });
+    m.haus3d = JSON.stringify({ ...st, ver: 2, echt, ...(keep ? {} : { floor: 'eg', view: 'orbit', lot: false, licht: this._houseNight() ? 'nacht' : 'tag' }), tape: false });
     return JSON.stringify(m).replace(/</g, '\\u003c');
   }
 
-  async _houseOpen() {
+  async _houseOpen(keep) {
     const box = this.$('house');
     clearTimeout(this._houseTimer);
     box.classList.add('show');
@@ -1482,10 +1486,11 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     if (this._houseFrame) { this._houseSent = ''; this._houseSend(); return; }
     box.innerHTML = '<div class="hm">Das Haus wird geladen</div><button class="hx" data-a="houseoff" aria-label="Haus schließen"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     try {
-      this._houseDoc = this._houseDoc || await this._houseLoad();
+      const echt = this._houseReal();
+      if (!this._houseDoc || this._houseDocReal !== echt) { const q = await this._houseLoad(echt); this._houseDoc = q; this._houseDocReal = echt; }
       if (!this._houseOn || this._houseFrame) return;
       const fr = this._houseFrame = document.createElement('iframe');
-      fr.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals'); fr.allow = 'clipboard-write; web-share'; fr.title = 'Haus in 3D'; fr.srcdoc = this._houseDoc.replace('/*STAND*/', () => this._houseState());
+      fr.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals'); fr.allow = 'clipboard-write; web-share'; fr.title = 'Haus in 3D'; fr.srcdoc = this._houseDoc.replace('/*STAND*/', () => this._houseState(echt, keep));
       if (!this._houseEar) { this._houseEar = (e) => this._houseHear(e); window.addEventListener('message', this._houseEar); }
       box.querySelector('.hm').after(fr);
     } catch (e) { const t = box.querySelector('.hm'); if (t) t.textContent = 'Das Hausmodell lässt sich gerade nicht laden.'; }
@@ -1497,6 +1502,14 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
     if (d.haus3d === 'bereit') { const t = this.$('house').querySelector('.hm'); if (t) t.remove(); this._houseReady = true; this._houseSent = ''; this._houseSend(); }
     else if (d.haus3d === 'da') { this._last = Date.now(); }
     else if (d.haus3d === 'fehler') { const t = this.$('house').querySelector('.hm'); if (t) t.textContent = 'Dieses Gerät kann das Modell nicht darstellen.'; }
+    /* Realistisch braucht die Texturen: merken und mit ihnen neu aufbauen, am gleichen Ort */
+    else if (d.haus3d === 'echt') {
+      if (!this._houseMeta || !this._houseMeta.tx) { this._toast('Dafür bitte das Hausmodell neu laden.'); return; }
+      const m = this._houseMem(); let st = {}; try { st = JSON.parse(m.haus3d) || {}; } catch (x) { /* leer */ }
+      st.echt = true; if (d.st) { st.floor = d.st.floor; st.lot = d.st.lot; st.view = d.st.view; st.licht = d.st.licht; st.hood = d.st.hood; }
+      m.haus3d = JSON.stringify(st); m.echt_wahl = '1'; try { localStorage.setItem('wandpanel-haus3d', JSON.stringify(m)); } catch (x) { return; }
+      this._last = Date.now(); this._houseDrop(); this._houseOpen(true);
+    }
     else if (d.haus3d === 'merken' && typeof d.k === 'string') { try { const m = this._houseMem(); if (d.v === null) delete m[d.k]; else m[d.k] = String(d.v); localStorage.setItem('wandpanel-haus3d', JSON.stringify(m)); } catch (x) { /* Speicher voll oder gesperrt */ } }
     /* Aus dem Modell heraus geht nur eines: Licht schalten. */
     else if (d.haus3d === 'schalten') { this._last = Date.now(); const r = this._rooms().find((x) => x.name === d.raum); if (r && !r.dead) this._call('light', r.on ? 'turn_off' : 'turn_on', { entity_id: r.targets }); }
@@ -1527,18 +1540,23 @@ const rest = every.length - list.length, cols = [...list.map((c) => (c.id === be
 
   _houseDrop() { if (this._houseFrame) this._houseFrame.remove(); this._houseFrame = null; this._houseReady = false; }
 
-  /* Neues Modell einspielen: die Datei aus der App, unverändert. Die großen Fototexturen braucht das Panel nicht. */
+  /* Neues Modell einspielen: die Datei aus der App, unverändert. Die großen Fototexturen werden getrennt abgelegt. */
   async _houseStore(file) {
     let t = await file.text();
     if (!t.includes('window.PLAN') || !t.includes('window.__h')) { this._toast('Das ist keine Datei vom Hausmodell.'); return false; }
     this._toast('Hausmodell wird gespeichert');
     const a = t.indexOf('window.TX='), x = a < 0 ? -1 : t.lastIndexOf('<script', a), y = a < 0 ? -1 : t.indexOf('</script>', a);
-    if (x >= 0 && y > a) t = t.slice(0, x) + '<script>window.TX={}' + t.slice(y);
-    const bin = new Uint8Array(await new Response(new Blob([t]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-    let s = ''; for (let i = 0; i < bin.length; i += 30000) s += String.fromCharCode(...bin.subarray(i, i + 30000));
-    const b = btoa(s), size = 400000, n = Math.ceil(b.length / size);
-    for (let i = 0; i < n; i++) await this._houseSet(`haus3d_${i}`, b.slice(i * size, (i + 1) * size));
-    await this._houseSet('haus3d', { n, at: new Date().toISOString(), name: file.name, size: t.length });
+    let tx = '';
+    if (x >= 0 && y > a) { tx = t.slice(a, y); t = t.slice(0, x) + '<script>window.TX={}' + t.slice(y); }
+    const size = 400000, put = async (key, text) => {
+      const bin = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+      let s = ''; for (let i = 0; i < bin.length; i += 30000) s += String.fromCharCode(...bin.subarray(i, i + 30000));
+      const b = btoa(s), n = Math.ceil(b.length / size);
+      for (let i = 0; i < n; i++) await this._houseSet(`${key}_${i}`, b.slice(i * size, (i + 1) * size));
+      return n;
+    };
+    const n = await put('haus3d', t), txn = tx ? await put('haus3d_tx', tx) : 0;
+    await this._houseSet('haus3d', { n, tx: txn, at: new Date().toISOString(), name: file.name, size: t.length });
     this._houseDoc = null; this._houseDrop(); await this._houseCheck();
     this._toast('Hausmodell ist aktualisiert');
     return true;
